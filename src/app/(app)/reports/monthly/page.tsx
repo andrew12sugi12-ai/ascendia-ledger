@@ -53,7 +53,7 @@ export default async function MonthlyReportsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {months.map((m) => (
           <div key={m.start} className="rounded-xl border bg-card p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between gap-2">
               <h2 className="text-base font-medium capitalize">{m.label}</h2>
               <ExcelButton
                 href={`/api/reports/export?type=combined&start=${m.start}&end=${m.end}`}

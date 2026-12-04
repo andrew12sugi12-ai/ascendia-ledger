@@ -31,9 +31,9 @@ export default async function TrialBalancePage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between no-print">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
         <h1 className="text-2xl font-semibold tracking-tight">{dict.reports.trialBalanceTitle}</h1>
-        <div className="flex items-end gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <DateFilter paramName="asOf" label={dict.reports.asOf} defaultValue={todayISO()} />
           <PrintButton />
         </div>

@@ -94,7 +94,7 @@ export default async function DashboardPage() {
     getAccountTotal("1100"),
     getAccountTotal("2000"),
     getInventoryValue(),
-    listJournalEntries(),
+    listJournalEntries(5),
     getMonthlyRevenue(12),
     getUpcomingInvoices(30, 7),
     getPendingGiroList(7),

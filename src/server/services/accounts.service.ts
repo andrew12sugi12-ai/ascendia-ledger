@@ -83,15 +83,18 @@ export async function updateAccount(id: string, input: AccountInput) {
 }
 
 export async function getAccountBalance(accountId: string, asOfDate?: Date) {
-  const lines = await prisma.journalLine.findMany({
+  // Sum in Postgres instead of pulling every line into Node. Keeps the same
+  // return shape; stays O(1) rows over the wire as the ledger grows.
+  const agg = await prisma.journalLine.aggregate({
     where: {
       accountId,
       ...(asOfDate ? { journalEntry: { date: { lte: asOfDate } } } : {}),
     },
+    _sum: { debit: true, credit: true },
   });
 
-  const totalDebit = lines.reduce((sum, l) => sum + Number(l.debit), 0);
-  const totalCredit = lines.reduce((sum, l) => sum + Number(l.credit), 0);
-
-  return { totalDebit, totalCredit };
+  return {
+    totalDebit: Number(agg._sum.debit ?? 0),
+    totalCredit: Number(agg._sum.credit ?? 0),
+  };
 }

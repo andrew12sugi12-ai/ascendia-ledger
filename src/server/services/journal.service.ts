@@ -126,9 +126,10 @@ export async function updateJournalEntry(
   });
 }
 
-export async function listJournalEntries() {
+export async function listJournalEntries(limit?: number) {
   return prisma.journalEntry.findMany({
     orderBy: { date: "desc" },
+    take: limit,
     include: {
       lines: { include: { account: true } },
       createdBy: true,

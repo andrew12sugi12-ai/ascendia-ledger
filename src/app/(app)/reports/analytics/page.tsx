@@ -57,7 +57,7 @@ export default async function AnalyticsPage({
           <h1 className="text-2xl font-semibold tracking-tight">{dict.nav.analytics}</h1>
           <p className="text-sm text-muted-foreground">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <DateFilter paramName="from" label={dict.reports.from} defaultValue={fromISO} />
           <DateFilter paramName="to" label={dict.reports.to} defaultValue={toISO} />
         </div>

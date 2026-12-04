@@ -50,7 +50,7 @@ export default async function ExpensesPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold tracking-tight">{dict.expenses.title}</h1>
         <MonthFilter defaultValue={currentMonthISO()} />
       </div>
