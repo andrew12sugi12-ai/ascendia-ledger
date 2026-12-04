@@ -221,6 +221,10 @@ model Salesman {
   phone         String?
   monthlyTarget Decimal  @default(0) @db.Decimal(18, 2)
   isActive      Boolean  @default(true)
+  // Optional link to a login account (a SALESMAN-role User). When set, that user
+  // sees only the toko assigned to this rep (their kartu piutang) and new toko
+  // they add are auto-assigned here.
+  userId        String?  @unique
   createdAt     DateTime @default(now())
 
   customers Customer[]
@@ -529,4 +533,43 @@ model WhatsappMessage {
 
   @@index([customerId, createdAt])
   @@index([direction])
+}
+
+enum ExpenseRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_PROOF
+}
+
+// An expense a salesman (or admin) submits for the bookkeeper to approve at the
+// approvals page. Stays PENDING until reviewed. On approval the bookkeeper picks
+// the cash/bank account it's paid from, an EXPENSE journal entry is posted, and
+// journalEntryId links to it. FK-less (plain id columns) to keep it decoupled;
+// names are resolved with separate queries.
+model ExpenseRequest {
+  id             String               @id @default(cuid())
+  date           DateTime
+  description    String
+  amount         Decimal              @db.Decimal(18, 2)
+  // Amount the bookkeeper actually approved (≤ amount). Supports partial
+  // reimbursement; null until approved. This is what posts to the ledger.
+  approvedAmount Decimal?             @db.Decimal(18, 2)
+  category       String // OPERATIONAL | FIXED | SALES | OTHER
+  status         ExpenseRequestStatus @default(PENDING)
+  createdById    String
+  reviewedById   String?
+  reviewedAt     DateTime?
+  // Reason for REJECTED, or the note asking for more proof (NEEDS_PROOF).
+  rejectReason   String?
+  // Optional "bukti transaksi" receipt image/PDF uploaded by the salesman.
+  proofPath      String?
+  proofName      String?
+  proofType      String?
+  journalEntryId String?              @unique
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([status, createdAt])
+  @@index([createdById])
 }

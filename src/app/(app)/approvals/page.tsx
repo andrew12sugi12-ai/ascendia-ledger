@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getDict } from "@/lib/i18n/server";
 import { listPendingOrders } from "@/server/services/orders.service";
+import { listPendingExpenseRequests } from "@/server/services/expense-requests.service";
+import { listCashBankAccounts } from "@/server/services/accounts.service";
 import { ApprovalActions } from "@/components/salesman/approval-actions";
+import { ExpenseRequestActions } from "@/components/salesman/expense-request-actions";
 import { ItemsButton } from "@/components/warehouse/items-button";
 import { formatIDR } from "@/lib/currency";
 import {
@@ -22,7 +25,13 @@ export default async function ApprovalsPage() {
 
   const dict = await getDict();
   const t = dict.approvals;
-  const orders = await listPendingOrders();
+  const te = dict.expenseReq;
+  const [orders, expenseRequests, cashAccounts] = await Promise.all([
+    listPendingOrders(),
+    listPendingExpenseRequests(),
+    listCashBankAccounts(),
+  ]);
+  const accountOpts = cashAccounts.map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` }));
 
   return (
     <div className="space-y-6">
@@ -76,6 +85,66 @@ export default async function ApprovalsPage() {
           </Table>
         </div>
       )}
+
+      <div className="space-y-2">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">{te.pendingTitle}</h2>
+          <p className="text-sm text-muted-foreground">{te.pendingSubtitle}</p>
+        </div>
+        {expenseRequests.length === 0 ? (
+          <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            {te.pendingNone}
+          </p>
+        ) : (
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t.date}</TableHead>
+                  <TableHead>{te.submittedBy}</TableHead>
+                  <TableHead>{dict.common.description}</TableHead>
+                  <TableHead>{te.category}</TableHead>
+                  <TableHead className="text-right">{t.total}</TableHead>
+                  <TableHead>{te.proof}</TableHead>
+                  <TableHead className="text-right">{dict.common.actions}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {expenseRequests.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="whitespace-nowrap">
+                      {new Date(r.date).toLocaleDateString("id-ID")}
+                    </TableCell>
+                    <TableCell>{r.submittedBy}</TableCell>
+                    <TableCell>{r.description}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {dict.expenses.categories[r.category as keyof typeof dict.expenses.categories] ?? r.category}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(r.amount)}</TableCell>
+                    <TableCell>
+                      {r.hasProof ? (
+                        <a
+                          href={`/api/attachments/expense-requests/${r.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm underline underline-offset-2"
+                        >
+                          {te.viewProof}
+                        </a>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <ExpenseRequestActions id={r.id} requestedAmount={r.amount} accounts={accountOpts} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

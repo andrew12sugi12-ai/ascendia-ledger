@@ -338,6 +338,17 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
   });
 }
 
+// AR summary limited to the toko assigned to one salesman (their coverage).
+export async function listSalesmanTokoAr(salesmanId: string): Promise<CustomerArSummary[]> {
+  const mine = await prisma.customer.findMany({
+    where: { salesmanId },
+    select: { id: true },
+  });
+  const ids = new Set(mine.map((c) => c.id));
+  const all = await listCustomerArSummary();
+  return all.filter((r) => ids.has(r.id));
+}
+
 export async function listSupplierAging() {
   const [suppliers, purchases, payments] = await Promise.all([
     prisma.supplier.findMany({

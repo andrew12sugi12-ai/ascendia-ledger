@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
-import { getSalesman } from "@/server/services/salesmen.service";
+import { getSalesman, listSalesmanLoginUsers } from "@/server/services/salesmen.service";
 import { SalesmanForm } from "@/components/salesmen/salesman-form";
 
 export default async function EditSalesmanPage({
@@ -10,7 +10,7 @@ export default async function EditSalesmanPage({
 }) {
   const dict = await getDict();
   const { id } = await params;
-  const salesman = await getSalesman(id);
+  const [salesman, users] = await Promise.all([getSalesman(id), listSalesmanLoginUsers()]);
   if (!salesman) notFound();
 
   return (
@@ -18,11 +18,13 @@ export default async function EditSalesmanPage({
       <h1 className="text-2xl font-semibold tracking-tight">{dict.salesmen.editSalesman}</h1>
       <SalesmanForm
         salesmanId={salesman.id}
+        users={users.map((u) => ({ id: u.id, label: `${u.name} (${u.email})` }))}
         defaultValues={{
           name: salesman.name,
           phone: salesman.phone ?? "",
           monthlyTarget: Number(salesman.monthlyTarget),
           isActive: salesman.isActive,
+          userId: salesman.userId ?? "",
         }}
       />
     </div>

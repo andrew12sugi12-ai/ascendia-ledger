@@ -64,6 +64,7 @@ export function useNavSections({
           { href: "/warehouse/deliveries", label: t.deliveries, icon: Truck },
           { href: "/warehouse/returns", label: t.warehouseReturns, icon: Undo2 },
           { href: "/warehouse/stock", label: t.stock, icon: Boxes },
+          { href: "/warehouse/expenses", label: dict.expenseReq.title, icon: Wallet },
         ],
       },
       {
@@ -80,6 +81,8 @@ export function useNavSections({
         label: t.sales,
         links: [
           { href: "/salesman", label: t.salesmanHome, icon: Receipt },
+          { href: "/salesman/customers", label: dict.myToko.title, icon: Users },
+          { href: "/salesman/expenses", label: dict.expenseReq.title, icon: Wallet },
           { href: "/communication", label: t.communication, icon: MessageCircle },
         ],
       },

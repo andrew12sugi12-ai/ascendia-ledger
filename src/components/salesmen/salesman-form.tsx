@@ -30,12 +30,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+const NONE = "__none__";
+
 export function SalesmanForm({
   salesmanId,
   defaultValues,
+  users = [],
 }: {
   salesmanId?: string;
   defaultValues?: SalesmanInput;
+  users?: { id: string; label: string }[];
 }) {
   const router = useRouter();
   const { dict } = useI18n();
@@ -49,8 +53,11 @@ export function SalesmanForm({
       phone: "",
       monthlyTarget: 0,
       isActive: true,
+      userId: "",
     },
   });
+
+  const userItems = Object.fromEntries(users.map((u) => [u.id, u.label]));
 
   async function onSubmit(values: SalesmanInput) {
     setIsSubmitting(true);
@@ -141,6 +148,36 @@ export function SalesmanForm({
                   <SelectItem value="inactive">{dict.common.inactive}</SelectItem>
                 </SelectContent>
               </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="userId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t.loginAccount}</FormLabel>
+              <Select
+                items={userItems}
+                value={field.value ? field.value : NONE}
+                onValueChange={(value) => field.onChange(value === NONE ? "" : value)}
+              >
+                <FormControl>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder={t.noLoginAccount} />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value={NONE}>{t.noLoginAccount}</SelectItem>
+                  {users.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{t.loginAccountHelp}</p>
               <FormMessage />
             </FormItem>
           )}
