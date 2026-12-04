@@ -8,7 +8,7 @@ const { auth } = NextAuth(authConfig);
 // walled off from them at the route — not just hidden in the sidebar — so typing
 // a URL can't get around it.
 const WAREHOUSE_ALLOWED = ["/warehouse", "/security", "/login"];
-const SALESMAN_ALLOWED = ["/salesman", "/security", "/login"];
+const SALESMAN_ALLOWED = ["/salesman", "/communication", "/security", "/login"];
 
 function pathAllowed(allowed: string[], pathname: string) {
   return allowed.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -46,5 +46,5 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api/auth|_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!api/auth|api/whatsapp|_next/static|_next/image|favicon.ico).*)"],
 };

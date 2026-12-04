@@ -156,6 +156,188 @@ export async function listCustomerAging() {
   });
 }
 
+export type CollectionTarget = {
+  id: string;
+  name: string;
+  phone: string | null;
+  pastDue: number; // open amount whose due date has passed
+  notYetDue: number; // open amount not yet due
+  total: number; // pastDue + notYetDue
+  oldestDueDate: Date | null; // earliest past-due invoice date
+  daysOverdue: number; // against the oldest past-due invoice
+};
+
+// Customers with money PAST its due date, for the collection (penagihan) queue.
+// Reuses the same open-item engine as the aging report, but tracks actual
+// days-past-due (not just 30-day buckets) and the oldest overdue invoice.
+export async function listCollectionTargets(): Promise<CollectionTarget[]> {
+  const [customers, sales, receipts, returns] = await Promise.all([
+    prisma.customer.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, phone: true, openingBalance: true },
+    }),
+    prisma.sale.findMany({
+      where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
+      select: { customerId: true, date: true, dueDate: true, totalAmount: true },
+    }),
+    prisma.payment.groupBy({
+      by: ["customerId"],
+      where: { type: PaymentType.CUSTOMER_RECEIPT, OR: [{ giroStatus: null }, { giroStatus: { not: "BOUNCED" } }] },
+      _sum: { amount: true },
+    }),
+    prisma.salesReturn.groupBy({
+      by: ["customerId"],
+      where: { settledToAR: true },
+      _sum: { totalAmount: true },
+    }),
+  ]);
+
+  const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
+  for (const s of sales) {
+    const arr = salesByCust.get(s.customerId) ?? [];
+    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) });
+    salesByCust.set(s.customerId, arr);
+  }
+  const creditByCust = new Map<string, number>();
+  for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
+  for (const r of returns)
+    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0));
+
+  const now = Date.now();
+  const out: CollectionTarget[] = [];
+  for (const c of customers) {
+    const debits = (salesByCust.get(c.id) ?? []).slice();
+    const opening = Number(c.openingBalance);
+    if (opening > 0) debits.push({ due: null, amount: opening });
+    // Apply credits oldest-first, exactly like computeAging.
+    const sorted = debits.sort((a, b) => {
+      const da = a.due ? a.due.getTime() : 0;
+      const db = b.due ? b.due.getTime() : 0;
+      return da - db;
+    });
+    let remainingCredit = creditByCust.get(c.id) ?? 0;
+    let pastDue = 0;
+    let notYetDue = 0;
+    let oldestDueDate: Date | null = null;
+    for (const d of sorted) {
+      const applied = Math.min(d.amount, remainingCredit);
+      remainingCredit -= applied;
+      const open = Math.round((d.amount - applied) * 100) / 100;
+      if (open <= 0) continue;
+      const isPastDue = d.due ? d.due.getTime() < now : true; // opening balance counts as due
+      if (isPastDue) {
+        pastDue += open;
+        const due = d.due ?? new Date(0);
+        if (!oldestDueDate || due.getTime() < oldestDueDate.getTime()) oldestDueDate = due;
+      } else {
+        notYetDue += open;
+      }
+    }
+    pastDue = Math.round(pastDue * 100) / 100;
+    notYetDue = Math.round(notYetDue * 100) / 100;
+    if (pastDue <= 0) continue;
+    const daysOverdue = oldestDueDate
+      ? Math.floor((now - oldestDueDate.getTime()) / DAY)
+      : 0;
+    out.push({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      pastDue,
+      notYetDue,
+      total: Math.round((pastDue + notYetDue) * 100) / 100,
+      oldestDueDate,
+      daysOverdue,
+    });
+  }
+  // Most overdue first.
+  return out.sort((a, b) => b.daysOverdue - a.daysOverdue);
+}
+
+export type CustomerArSummary = {
+  id: string;
+  name: string;
+  phone: string | null;
+  receivable: number; // total outstanding (past due + not yet due)
+  pastDue: number;
+  oldestDueDate: Date | null;
+  daysOverdue: number;
+};
+
+// AR summary for EVERY customer (not just overdue), for the communication hub.
+// Same open-item engine as listCollectionTargets, without the past-due filter.
+export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
+  const [customers, sales, receipts, returns] = await Promise.all([
+    prisma.customer.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, phone: true, openingBalance: true },
+    }),
+    prisma.sale.findMany({
+      where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
+      select: { customerId: true, date: true, dueDate: true, totalAmount: true },
+    }),
+    prisma.payment.groupBy({
+      by: ["customerId"],
+      where: { type: PaymentType.CUSTOMER_RECEIPT, OR: [{ giroStatus: null }, { giroStatus: { not: "BOUNCED" } }] },
+      _sum: { amount: true },
+    }),
+    prisma.salesReturn.groupBy({
+      by: ["customerId"],
+      where: { settledToAR: true },
+      _sum: { totalAmount: true },
+    }),
+  ]);
+
+  const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
+  for (const s of sales) {
+    const arr = salesByCust.get(s.customerId) ?? [];
+    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) });
+    salesByCust.set(s.customerId, arr);
+  }
+  const creditByCust = new Map<string, number>();
+  for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
+  for (const r of returns)
+    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0));
+
+  const now = Date.now();
+  return customers.map((c) => {
+    const debits = (salesByCust.get(c.id) ?? []).slice();
+    const opening = Number(c.openingBalance);
+    if (opening > 0) debits.push({ due: null, amount: opening });
+    const sorted = debits.sort((a, b) => {
+      const da = a.due ? a.due.getTime() : 0;
+      const db = b.due ? b.due.getTime() : 0;
+      return da - db;
+    });
+    let remainingCredit = creditByCust.get(c.id) ?? 0;
+    let pastDue = 0;
+    let receivable = 0;
+    let oldestDueDate: Date | null = null;
+    for (const d of sorted) {
+      const applied = Math.min(d.amount, remainingCredit);
+      remainingCredit -= applied;
+      const open = Math.round((d.amount - applied) * 100) / 100;
+      if (open <= 0) continue;
+      receivable += open;
+      const isPastDue = d.due ? d.due.getTime() < now : true;
+      if (isPastDue) {
+        pastDue += open;
+        const due = d.due ?? new Date(0);
+        if (!oldestDueDate || due.getTime() < oldestDueDate.getTime()) oldestDueDate = due;
+      }
+    }
+    return {
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      receivable: Math.round(receivable * 100) / 100,
+      pastDue: Math.round(pastDue * 100) / 100,
+      oldestDueDate,
+      daysOverdue: oldestDueDate ? Math.floor((now - oldestDueDate.getTime()) / DAY) : 0,
+    };
+  });
+}
+
 export async function listSupplierAging() {
   const [suppliers, purchases, payments] = await Promise.all([
     prisma.supplier.findMany({

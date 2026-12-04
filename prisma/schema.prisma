@@ -249,6 +249,7 @@ model Customer {
   sales         Sale[]
   payments      Payment[]
   salesReturns  SalesReturn[]
+  messages      WhatsappMessage[]
 
   @@index([salesmanId])
 }
@@ -490,4 +491,42 @@ model SalesReturnLine {
   receivedQty    Decimal?    @db.Decimal(18, 3)
 
   @@index([productId])
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  QUEUED // created locally, not yet sent (e.g. API not configured)
+  SENT // accepted by the WhatsApp Cloud API
+  DELIVERED
+  READ
+  FAILED
+  RECEIVED // inbound message from the customer
+}
+
+// A WhatsApp message to/from a customer on the company (Cloud API) number.
+// Outbound rows are created when we send; inbound rows are created by the
+// webhook when a customer replies. The Komunikasi page renders these as a
+// conversation thread.
+model WhatsappMessage {
+  id          String           @id @default(cuid())
+  customerId  String
+  customer    Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  direction   MessageDirection
+  status      MessageStatus
+  body        String
+  // Meta's message id (wamid...), for matching status updates / dedupe.
+  waMessageId String?          @unique
+  // Which message type / template produced an outbound message.
+  kind        String? // reminder | invoice | suratJalan | free | reply
+  templateName String?
+  error       String?
+  createdById String? // the staff user who sent it (null for inbound)
+  createdAt   DateTime         @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([direction])
 }

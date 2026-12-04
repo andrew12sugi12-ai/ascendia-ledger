@@ -1,0 +1,160 @@
+"use client";
+
+import {
+  LayoutDashboard,
+  BookOpen,
+  NotebookPen,
+  Package,
+  ShoppingCart,
+  Receipt,
+  Undo2,
+  Wallet,
+  Banknote,
+  Users,
+  Factory,
+  UserRound,
+  BarChart3,
+  Scale,
+  TrendingUp,
+  FileSpreadsheet,
+  ArrowLeftRight,
+  ClipboardList,
+  CalendarRange,
+  UserCog,
+  ScrollText,
+  Lock,
+  RotateCcw,
+  ShieldCheck,
+  Warehouse,
+  Truck,
+  PackageCheck,
+  Boxes,
+  ClipboardCheck,
+  MessageCircle,
+  type LucideIcon,
+} from "lucide-react";
+import { useI18n } from "@/components/i18n-provider";
+
+export type NavLink = { href: string; label: string; icon: LucideIcon };
+export type NavSection = { label: string; links: NavLink[] };
+
+/**
+ * The navigation sections for the current role, shared by the desktop sidebar
+ * and the mobile drawer so both stay in sync.
+ */
+export function useNavSections({
+  isAdmin,
+  role,
+}: {
+  isAdmin: boolean;
+  role: string;
+}): NavSection[] {
+  const { dict } = useI18n();
+  const t = dict.nav;
+
+  // Warehouse staff see ONLY the warehouse — accounting and sales are walled off
+  // (middleware also blocks the routes, this just hides the nav).
+  if (role === "WAREHOUSE") {
+    return [
+      {
+        label: t.warehouse,
+        links: [
+          { href: "/warehouse", label: t.warehouseHome, icon: Warehouse },
+          { href: "/warehouse/receiving", label: t.receiving, icon: PackageCheck },
+          { href: "/warehouse/deliveries", label: t.deliveries, icon: Truck },
+          { href: "/warehouse/returns", label: t.warehouseReturns, icon: Undo2 },
+          { href: "/warehouse/stock", label: t.stock, icon: Boxes },
+        ],
+      },
+      {
+        label: t.account,
+        links: [{ href: "/security", label: t.security, icon: ShieldCheck }],
+      },
+    ];
+  }
+
+  // Salesmen see ONLY the sales front — accounting is walled off at the route.
+  if (role === "SALESMAN") {
+    return [
+      {
+        label: t.sales,
+        links: [
+          { href: "/salesman", label: t.salesmanHome, icon: Receipt },
+          { href: "/communication", label: t.communication, icon: MessageCircle },
+        ],
+      },
+      {
+        label: t.account,
+        links: [{ href: "/security", label: t.security, icon: ShieldCheck }],
+      },
+    ];
+  }
+
+  return [
+    {
+      label: t.overview,
+      links: [{ href: "/dashboard", label: t.dashboard, icon: LayoutDashboard }],
+    },
+    {
+      label: t.ledger,
+      links: [
+        { href: "/accounts", label: t.chartOfAccounts, icon: BookOpen },
+        { href: "/journal-entries", label: t.journalEntries, icon: NotebookPen },
+      ],
+    },
+    {
+      label: t.inventory,
+      links: [{ href: "/products", label: t.products, icon: Package }],
+    },
+    {
+      label: t.transactions,
+      links: [
+        { href: "/approvals", label: t.approvals, icon: ClipboardCheck },
+        { href: "/purchases", label: t.purchases, icon: ShoppingCart },
+        { href: "/sales", label: t.sales, icon: Receipt },
+        { href: "/returns", label: dict.returns.newReturn, icon: Undo2 },
+        { href: "/expenses", label: t.expenses, icon: Wallet },
+        { href: "/payments", label: t.payments, icon: Banknote },
+      ],
+    },
+    {
+      label: t.contacts,
+      links: [
+        { href: "/customers", label: t.customers, icon: Users },
+        { href: "/communication", label: t.communication, icon: MessageCircle },
+        { href: "/suppliers", label: t.suppliers, icon: Factory },
+        { href: "/salesmen", label: t.salesmen, icon: UserRound },
+      ],
+    },
+    {
+      label: t.reports,
+      links: [
+        { href: "/reports/analytics", label: t.analytics, icon: BarChart3 },
+        { href: "/reports/trial-balance", label: t.trialBalance, icon: Scale },
+        { href: "/reports/income-statement", label: t.incomeStatement, icon: TrendingUp },
+        { href: "/reports/balance-sheet", label: t.balanceSheet, icon: FileSpreadsheet },
+        { href: "/reports/cash-flow", label: t.cashFlow, icon: ArrowLeftRight },
+        { href: "/reports/inventory/sparepart", label: t.inventorySparepart, icon: ClipboardList },
+        { href: "/reports/inventory/bicycle", label: t.inventoryBicycle, icon: ClipboardList },
+        { href: "/reports/monthly", label: t.monthlyReports, icon: CalendarRange },
+      ],
+    },
+    {
+      label: t.account,
+      links: [{ href: "/security", label: t.security, icon: ShieldCheck }],
+    },
+    ...(isAdmin
+      ? [
+          {
+            label: t.admin,
+            links: [
+              { href: "/users", label: t.users, icon: UserCog },
+              { href: "/audit-log", label: dict.admin.auditLog, icon: ScrollText },
+              { href: "/period-lock", label: dict.admin.periodLock, icon: Lock },
+              { href: "/reset-data", label: dict.reset.title, icon: RotateCcw },
+            ],
+          },
+        ]
+      : []),
+  ];
+}

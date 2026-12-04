@@ -77,6 +77,9 @@ export default async function CustomersPage() {
                   <LinkButton href={`/customers/${r.id}`} variant="ghost" size="sm">
                     {dict.common.view}
                   </LinkButton>
+                  <LinkButton href={`/communication?customer=${r.id}`} variant="ghost" size="sm">
+                    {dict.communication.chat}
+                  </LinkButton>
                   <LinkButton href={`/customers/${r.id}/edit`} variant="ghost" size="sm">
                     {dict.common.edit}
                   </LinkButton>

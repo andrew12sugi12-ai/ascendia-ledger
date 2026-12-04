@@ -5,6 +5,7 @@ import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LanguageToggle } from "@/components/layout/language-toggle";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { MobileNav } from "@/components/layout/mobile-nav";
 import { useI18n } from "@/components/i18n-provider";
 
 function initials(name: string) {
@@ -24,7 +25,10 @@ export function Header({
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4 md:px-6">
-      <div className="text-sm font-medium text-muted-foreground">{dict.common.appTitle}</div>
+      <div className="flex items-center gap-2">
+        <MobileNav isAdmin={userRole === "ADMIN"} role={userRole} />
+        <div className="text-sm font-medium text-muted-foreground">{dict.common.appTitle}</div>
+      </div>
       <div className="flex items-center gap-3">
         <LanguageToggle />
         <ThemeToggle />

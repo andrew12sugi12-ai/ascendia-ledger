@@ -1,0 +1,46 @@
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { getDict } from "@/lib/i18n/server";
+import { listCustomerArSummary } from "@/server/services/balances.service";
+import { isWhatsAppConfigured } from "@/lib/whatsapp";
+import { CommunicationHub } from "@/components/communication/communication-hub";
+
+export default async function CommunicationPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ customer?: string }>;
+}) {
+  const session = await auth();
+  const role = session?.user?.role;
+  if (!session?.user) redirect("/login");
+  if (role !== "ADMIN" && role !== "BOOKKEEPER" && role !== "SALESMAN") redirect("/dashboard");
+
+  const dict = await getDict();
+  const t = dict.communication;
+  const { customer: initialCustomerId } = await searchParams;
+  const rows = await listCustomerArSummary();
+  const customers = rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    phone: r.phone,
+    receivable: r.receivable,
+    pastDue: r.pastDue,
+    daysOverdue: r.daysOverdue,
+    oldestDue: r.oldestDueDate ? r.oldestDueDate.toLocaleDateString("id-ID") : null,
+  }));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+        <p className="text-sm text-muted-foreground">{t.subtitle}</p>
+      </div>
+      <CommunicationHub
+        customers={customers}
+        company={dict.reports.companyName}
+        apiConfigured={isWhatsAppConfigured()}
+        initialCustomerId={initialCustomerId ?? null}
+      />
+    </div>
+  );
+}
