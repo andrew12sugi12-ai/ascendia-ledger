@@ -24,20 +24,10 @@ export default async function SalesmanCustomersPage() {
   const dict = await getDict();
   const t = dict.myToko;
 
+  // A salesman's record is provisioned the first time they add a toko, so before
+  // that there's simply nothing to list yet — show the empty state + add button.
   const salesman = await getSalesmanForUser(user.id);
-
-  if (!salesman) {
-    return (
-      <div className="space-y-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {t.notLinked}
-        </p>
-      </div>
-    );
-  }
-
-  const rows = await listSalesmanTokoAr(salesman.id);
+  const rows = salesman ? await listSalesmanTokoAr(salesman.id) : [];
   const totalReceivable = rows.reduce((s, r) => s + r.receivable, 0);
   const totalPastDue = rows.reduce((s, r) => s + r.pastDue, 0);
 

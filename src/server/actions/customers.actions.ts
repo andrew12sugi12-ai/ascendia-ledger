@@ -5,7 +5,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { customerSchema, type CustomerInput } from "@/lib/validation/customer";
 import * as customersService from "@/server/services/customers.service";
-import { getSalesmanForUser } from "@/server/services/salesmen.service";
+import { getOrCreateSalesmanForUser } from "@/server/services/salesmen.service";
 
 async function requireUser() {
   const session = await auth();
@@ -13,8 +13,18 @@ async function requireUser() {
   return session.user;
 }
 
-export async function createCustomerAction(input: CustomerInput) {
+// The full customer form carries the credit limit and terms, which only the
+// bookkeeper and admin may set. Salesmen use createMyCustomerAction instead.
+async function requireBookkeeper() {
   const user = await requireUser();
+  if (user.role !== "ADMIN" && user.role !== "BOOKKEEPER") {
+    throw new Error("Not authorized");
+  }
+  return user;
+}
+
+export async function createCustomerAction(input: CustomerInput) {
+  const user = await requireBookkeeper();
   const parsed = customerSchema.parse(input);
   const customer = await customersService.createCustomer(parsed, user.id);
   revalidatePath("/customers");
@@ -22,7 +32,7 @@ export async function createCustomerAction(input: CustomerInput) {
 }
 
 export async function updateCustomerAction(id: string, input: CustomerInput) {
-  await requireUser();
+  await requireBookkeeper();
   const parsed = customerSchema.parse(input);
   const customer = await customersService.updateCustomer(id, parsed);
   revalidatePath("/customers");
@@ -53,10 +63,13 @@ export async function createMyCustomerAction(
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid customer" };
   }
-  const salesman = await getSalesmanForUser(session.user.id);
-  if (!salesman) {
-    return { ok: false, message: "Your login is not linked to a salesman record.", reason: "not_linked" };
-  }
+  // Link (or provision) this login's salesman record so adding a toko works
+  // without an admin wiring up the link first. Credit limit stays at the default
+  // 0 — only the bookkeeper/admin sets it later.
+  const salesman = await getOrCreateSalesmanForUser(
+    session.user.id,
+    session.user.name ?? ""
+  );
   const customer = await customersService.createCustomer(
     {
       name: parsed.data.name,

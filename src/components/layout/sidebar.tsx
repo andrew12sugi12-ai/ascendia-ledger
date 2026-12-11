@@ -40,6 +40,13 @@ export function NavSections({
   pathname: string;
   onNavigate?: () => void;
 }) {
+  // Pick the single most-specific matching link, so an index route like
+  // /salesman doesn't also light up when you're on /salesman/customers.
+  const activeHref = sections
+    .flatMap((section) => section.links.map((link) => link.href))
+    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
+    .sort((a, b) => b.length - a.length)[0];
+
   return (
     <>
       {sections.map((section) => (
@@ -49,8 +56,7 @@ export function NavSections({
           </p>
           <div className="space-y-0.5">
             {section.links.map((link) => {
-              const isActive =
-                pathname === link.href || pathname.startsWith(`${link.href}/`);
+              const isActive = link.href === activeHref;
               const Icon = link.icon;
               return (
                 <Link

@@ -50,6 +50,29 @@ export async function getSalesmanForUser(userId: string) {
   return prisma.salesman.findUnique({ where: { userId } });
 }
 
+// Returns the Salesman record linked to this login, provisioning one if needed
+// so a SALESMAN user can add toko without an admin wiring up the link first.
+// Reuses an existing unlinked salesman of the same name before creating a new one.
+export async function getOrCreateSalesmanForUser(userId: string, fallbackName: string) {
+  const existing = await prisma.salesman.findUnique({ where: { userId } });
+  if (existing) return existing;
+
+  const name = fallbackName.trim() || "Salesman";
+  const unlinkedSameName = await prisma.salesman.findFirst({
+    where: { userId: null, name },
+  });
+  if (unlinkedSameName) {
+    return prisma.salesman.update({
+      where: { id: unlinkedSameName.id },
+      data: { userId },
+    });
+  }
+
+  return prisma.salesman.create({
+    data: { name, userId, isActive: true },
+  });
+}
+
 // SALESMAN-role login accounts, for linking to a Salesman record.
 export async function listSalesmanLoginUsers() {
   return prisma.user.findMany({
