@@ -24,7 +24,7 @@ export default async function SuratJalanPrintPage({
     <div className="mx-auto max-w-3xl space-y-6 p-2 text-sm print:p-0">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-lg font-bold">PT SURYA RODA PERKASA</p>
+          <p className="text-lg font-bold">PT ASCENDIA AGNI PERKASA</p>
           <p className="text-xs text-muted-foreground">{t.deliveryNote}</p>
         </div>
         <div className="text-right">

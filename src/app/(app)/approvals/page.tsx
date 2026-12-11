@@ -115,7 +115,14 @@ export default async function ApprovalsPage() {
                     <TableCell className="whitespace-nowrap">
                       {new Date(r.date).toLocaleDateString("id-ID")}
                     </TableCell>
-                    <TableCell>{r.submittedBy}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-col">
+                        <span>{r.submittedBy}</span>
+                        {r.submittedByRole && (
+                          <span className="text-xs text-muted-foreground">{r.submittedByRole}</span>
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell>{r.description}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {dict.expenses.categories[r.category as keyof typeof dict.expenses.categories] ?? r.category}

@@ -2,17 +2,30 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import { paymentSchema, type PaymentInput } from "@/lib/validation/payment";
 import {
   recordPayment,
   clearGiroPayment,
   bounceGiroPayment,
 } from "@/server/services/payments.service";
+import { deletePayment } from "@/server/services/deletions.service";
+import { assertPeriodOpen } from "@/server/services/period.service";
 
 async function requireUser() {
   const session = await auth();
   if (!session?.user) throw new Error("Not authenticated");
   return session.user;
+}
+
+// The accountant (bookkeeper) and admin may fix payment mistakes by removing the
+// payment and re-entering it. Bookkeepers are held to open periods.
+async function requireAccountingStaff() {
+  const user = await requireUser();
+  if (user.role !== "ADMIN" && user.role !== "BOOKKEEPER") {
+    throw new Error("Not authorized");
+  }
+  return user;
 }
 
 export async function recordPaymentAction(input: PaymentInput) {
@@ -43,6 +56,22 @@ export async function clearGiroPaymentAction(id: string) {
 export async function bounceGiroPaymentAction(id: string, reason: string) {
   const user = await requireUser();
   await bounceGiroPayment(id, reason, user.id);
+  revalidatePayments();
+}
+
+// Delete a payment (reverses its journal entries). Admin or bookkeeper. Throws on
+// failure so ConfirmDeleteButton surfaces the reason.
+export async function deletePaymentAction(id: string): Promise<void> {
+  const user = await requireAccountingStaff();
+  if (user.role !== "ADMIN") {
+    const payment = await prisma.payment.findUnique({
+      where: { id },
+      select: { date: true },
+    });
+    if (!payment) throw new Error("Payment not found");
+    await assertPeriodOpen(payment.date, user.id);
+  }
+  await deletePayment(id, user.id);
   revalidatePayments();
 }
 

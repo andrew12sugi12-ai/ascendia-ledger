@@ -31,6 +31,7 @@ export type ExpenseRequestRow = {
   category: string;
   status: string;
   submittedBy: string;
+  submittedByRole: string | null;
   rejectReason: string | null;
   hasProof: boolean;
   approvedAmount: number | null;
@@ -55,9 +56,10 @@ async function withSubmitterNames(
   const ids = [...new Set(rows.map((r) => r.createdById))];
   const users = await prisma.user.findMany({
     where: { id: { in: ids } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, role: true },
   });
   const nameById = new Map(users.map((u) => [u.id, u.name]));
+  const roleById = new Map(users.map((u) => [u.id, u.role as string]));
   return rows.map((r) => ({
     id: r.id,
     date: r.date,
@@ -66,6 +68,7 @@ async function withSubmitterNames(
     category: r.category,
     status: r.status,
     submittedBy: nameById.get(r.createdById) ?? "—",
+    submittedByRole: roleById.get(r.createdById) ?? null,
     rejectReason: r.rejectReason,
     hasProof: Boolean(r.proofPath),
     approvedAmount: r.approvedAmount == null ? null : Number(r.approvedAmount),

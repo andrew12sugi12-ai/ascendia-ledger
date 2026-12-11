@@ -10,7 +10,7 @@ format**, and how the books work behind the scenes.
 > account the right way?"*, or *"What account code should a new expense use?"*. Claude will
 > answer using the rules written here, so your team always follows the proper format.
 
-The website: **https://suryarodaperkasa-production.up.railway.app**
+The website: **https://erp.ascendiaagniperkasa.com**
 
 ---
 
@@ -31,7 +31,7 @@ The website: **https://suryarodaperkasa-production.up.railway.app**
 ## 1. Getting started
 
 ### Logging in
-1. Open **https://suryarodaperkasa-production.up.railway.app**
+1. Open **https://erp.ascendiaagniperkasa.com**
 2. Enter your **email** and **password**.
 3. **Authenticator code** — leave blank unless you have turned on two-factor security for
    your own account. If you have, enter the 6-digit code from your authenticator app.

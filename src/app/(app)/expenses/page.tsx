@@ -1,11 +1,12 @@
 import { listExpenses } from "@/server/services/expenses.service";
 import { auth } from "@/auth";
-import { deleteJournalEntryAction } from "@/server/actions/admin.actions";
+import { deleteExpenseAction } from "@/server/actions/expenses.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { listCashBankAccounts } from "@/server/services/accounts.service";
 import { ExpenseForm } from "@/components/expenses/expense-form";
 import { getDict } from "@/lib/i18n/server";
 import { MonthFilter } from "@/components/expenses/month-filter";
+import { LinkButton } from "@/components/ui/link-button";
 import { formatIDR } from "@/lib/currency";
 import {
   Table,
@@ -29,7 +30,9 @@ export default async function ExpensesPage({
 }) {
   const dict = await getDict();
   const session = await auth();
-  const isAdmin = session?.user.role === "ADMIN";
+  const role = session?.user.role;
+  // The accountant (bookkeeper) and admin can correct expenses.
+  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
   const params = await searchParams;
   const month = params.month ?? currentMonthISO();
   const [year, monthNum] = month.split("-").map(Number);
@@ -77,7 +80,7 @@ export default async function ExpensesPage({
             <TableHead>{dict.expenses.paidFrom}</TableHead>
             <TableHead className="text-right">{dict.common.amount}</TableHead>
             <TableHead>{dict.common.by}</TableHead>
-            {isAdmin && <TableHead className="text-right">{dict.common.actions}</TableHead>}
+            {canManage && <TableHead className="text-right">{dict.common.actions}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -91,20 +94,25 @@ export default async function ExpensesPage({
               <TableCell className="text-muted-foreground">{e.paidFrom}</TableCell>
               <TableCell className="text-right">{formatIDR(e.amount)}</TableCell>
               <TableCell className="text-muted-foreground">{e.createdBy}</TableCell>
-              {isAdmin && (
+              {canManage && (
                 <TableCell className="text-right">
-                  <ConfirmDeleteButton
-                    action={deleteJournalEntryAction.bind(null, e.id)}
-                    description={`${dict.expenses.title}: ${e.description} — ${formatIDR(e.amount)}`}
-                    size="xs"
-                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <LinkButton href={`/journal-entries/${e.id}/edit`} variant="outline" size="xs">
+                      {dict.common.edit}
+                    </LinkButton>
+                    <ConfirmDeleteButton
+                      action={deleteExpenseAction.bind(null, e.id)}
+                      description={`${dict.expenses.title}: ${e.description} — ${formatIDR(e.amount)}`}
+                      size="xs"
+                    />
+                  </div>
                 </TableCell>
               )}
             </TableRow>
           ))}
           {expenses.length === 0 && (
             <TableRow>
-              <TableCell colSpan={isAdmin ? 7 : 6} className="text-center text-muted-foreground">
+              <TableCell colSpan={canManage ? 7 : 6} className="text-center text-muted-foreground">
                 {dict.expenses.noExpenses}
               </TableCell>
             </TableRow>
@@ -115,7 +123,7 @@ export default async function ExpensesPage({
             <TableRow>
               <TableCell colSpan={4}>{dict.common.total}</TableCell>
               <TableCell className="text-right">{formatIDR(total)}</TableCell>
-              <TableCell colSpan={isAdmin ? 2 : 1} />
+              <TableCell colSpan={canManage ? 2 : 1} />
             </TableRow>
           </TableFooter>
         )}

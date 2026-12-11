@@ -1,6 +1,6 @@
 import { listPayments } from "@/server/services/payments.service";
 import { auth } from "@/auth";
-import { deletePaymentAction } from "@/server/actions/admin.actions";
+import { deletePaymentAction } from "@/server/actions/payments.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { GiroPaymentActions } from "@/components/payments/giro-payment-actions";
 import { AttachmentCell } from "@/components/payments/attachment-cell";
@@ -20,7 +20,9 @@ import {
 export default async function PaymentsPage() {
   const dict = await getDict();
   const session = await auth();
-  const isAdmin = session?.user.role === "ADMIN";
+  const role = session?.user.role;
+  // The accountant (bookkeeper) and admin can remove a wrong payment and re-enter it.
+  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
   const payments = await listPayments();
 
   return (
@@ -74,7 +76,7 @@ export default async function PaymentsPage() {
               <TableCell className="text-right">
                 <div className="flex items-center justify-end gap-2">
                   {p.giroStatus === "PENDING" && <GiroPaymentActions paymentId={p.id} />}
-                  {isAdmin && (
+                  {canManage && (
                     <ConfirmDeleteButton
                       action={deletePaymentAction.bind(null, p.id)}
                       description={`${dict.payments.title}: ${p.customer?.name ?? p.supplier?.name ?? ""} — ${formatIDR(p.amount)}`}

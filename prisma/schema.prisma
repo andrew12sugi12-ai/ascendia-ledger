@@ -573,3 +573,31 @@ model ExpenseRequest {
   @@index([status, createdAt])
   @@index([createdById])
 }
+
+// Admin-only secure notes: a vault for sensitive business secrets (bank/login
+// passwords, addresses, social media logins), grouped into sections the admin
+// defines. Each item's value is AES-256-GCM encrypted at rest (see lib/secure-notes).
+model NoteSection {
+  id        String     @id @default(cuid())
+  title     String
+  sortOrder Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  items NoteItem[]
+}
+
+model NoteItem {
+  id        String      @id @default(cuid())
+  sectionId String
+  section   NoteSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  label     String
+  // Encrypted secret value (iv:tag:ciphertext, base64).
+  secret    String
+  notes     String?
+  sortOrder Int         @default(0)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([sectionId])
+}

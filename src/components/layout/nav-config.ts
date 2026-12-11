@@ -23,6 +23,7 @@ import {
   UserCog,
   ScrollText,
   Lock,
+  KeyRound,
   RotateCcw,
   ShieldCheck,
   Warehouse,
@@ -152,6 +153,7 @@ export function useNavSections({
             label: t.admin,
             links: [
               { href: "/users", label: t.users, icon: UserCog },
+              { href: "/notes", label: dict.notes.title, icon: KeyRound },
               { href: "/audit-log", label: dict.admin.auditLog, icon: ScrollText },
               { href: "/period-lock", label: dict.admin.periodLock, icon: Lock },
               { href: "/reset-data", label: dict.reset.title, icon: RotateCcw },
