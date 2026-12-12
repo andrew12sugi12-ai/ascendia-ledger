@@ -46,5 +46,5 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api/auth|api/whatsapp|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!api/auth|api/whatsapp|privacy|_next/static|_next/image|favicon.ico|icon.svg).*)"],
 };
