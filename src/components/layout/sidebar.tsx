@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bike } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/layout/brand-logo";
 import { useNavSections, type NavSection } from "@/components/layout/nav-config";
 
 export function Sidebar({ isAdmin, role }: { isAdmin: boolean; role: string }) {
@@ -12,9 +12,7 @@ export function Sidebar({ isAdmin, role }: { isAdmin: boolean; role: string }) {
   return (
     <aside className="hidden w-60 shrink-0 border-r bg-muted/20 md:flex md:flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <Bike className="size-5" />
-        </div>
+        <BrandLogo className="size-9 shrink-0 text-foreground" />
         <div className="leading-tight">
           <p className="text-sm font-semibold tracking-tight">Ascendia Agni Perkasa</p>
           <p className="text-xs text-muted-foreground">Ledger</p>

@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Bike, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/layout/brand-logo";
 import { NavSections } from "@/components/layout/sidebar";
 import { useNavSections } from "@/components/layout/nav-config";
 import { useI18n } from "@/components/i18n-provider";
@@ -41,9 +42,7 @@ export function MobileNav({ isAdmin, role }: { isAdmin: boolean; role: string })
         <DialogPrimitive.Popup className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85%] flex-col border-r bg-background shadow-xl duration-150 outline-none data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left md:hidden">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <Bike className="size-5" />
-              </div>
+              <BrandLogo className="size-9 shrink-0 text-foreground" />
               <div className="leading-tight">
                 <DialogPrimitive.Title className="text-sm font-semibold tracking-tight">
                   Ascendia Agni Perkasa

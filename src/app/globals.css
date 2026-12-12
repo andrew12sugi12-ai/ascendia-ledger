@@ -53,23 +53,24 @@
 }
 
 :root {
-  /* Soft-cream warm neutrals + deep-teal brand accent. Semantic colors
-     (success / warning / destructive) carry money-in / pending / overdue
-     meaning and stay clear of the teal brand hue. */
+  /* Soft-cream warm neutrals + Elevate red-orange brand accent (#F53A18,
+     the emblem chevrons). Semantic colors (success / warning / destructive)
+     carry money-in / pending / overdue meaning; destructive stays a redder
+     crimson (hue 17) to read apart from the orange-red brand (hue 33). */
   --background: oklch(0.980 0.006 83);
   --foreground: oklch(0.22 0.01 70);
   --card: oklch(0.995 0.004 83);
   --card-foreground: oklch(0.22 0.01 70);
   --popover: oklch(0.995 0.004 83);
   --popover-foreground: oklch(0.22 0.01 70);
-  --primary: oklch(0.52 0.095 184);
+  --primary: oklch(0.60 0.215 33);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.955 0.008 83);
   --secondary-foreground: oklch(0.26 0.01 70);
   --muted: oklch(0.955 0.008 83);
   --muted-foreground: oklch(0.552 0.015 80);
-  --accent: oklch(0.955 0.025 184);
-  --accent-foreground: oklch(0.30 0.05 184);
+  --accent: oklch(0.955 0.03 40);
+  --accent-foreground: oklch(0.45 0.14 33);
   --destructive: oklch(0.585 0.218 17);
   --success: oklch(0.60 0.13 163);
   --success-foreground: oklch(0.985 0 0);
@@ -77,8 +78,8 @@
   --warning-foreground: oklch(0.21 0 0);
   --border: oklch(0.905 0.008 83);
   --input: oklch(0.905 0.008 83);
-  --ring: oklch(0.52 0.095 184);
-  --chart-1: oklch(0.52 0.095 184);
+  --ring: oklch(0.60 0.215 33);
+  --chart-1: oklch(0.60 0.215 33);
   --chart-2: oklch(0.60 0.13 163);
   --chart-3: oklch(0.70 0.155 65);
   --chart-4: oklch(0.585 0.218 17);
@@ -86,30 +87,30 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.973 0.007 83);
   --sidebar-foreground: oklch(0.22 0.01 70);
-  --sidebar-primary: oklch(0.52 0.095 184);
+  --sidebar-primary: oklch(0.60 0.215 33);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.955 0.025 184);
-  --sidebar-accent-foreground: oklch(0.52 0.095 184);
+  --sidebar-accent: oklch(0.955 0.03 40);
+  --sidebar-accent-foreground: oklch(0.60 0.215 33);
   --sidebar-border: oklch(0.905 0.008 83);
-  --sidebar-ring: oklch(0.52 0.095 184);
+  --sidebar-ring: oklch(0.60 0.215 33);
 }
 
 .dark {
   /* Warm charcoal neutrals (hue 70) carry the brand into dark mode instead of
-     cool slate; deep-teal accent brightens for contrast. */
+     cool slate; the Elevate red-orange accent brightens for contrast. */
   --background: oklch(0.185 0.006 70);
   --foreground: oklch(0.975 0.004 80);
   --card: oklch(0.225 0.006 70);
   --card-foreground: oklch(0.975 0.004 80);
   --popover: oklch(0.225 0.006 70);
   --popover-foreground: oklch(0.975 0.004 80);
-  --primary: oklch(0.70 0.11 184);
-  --primary-foreground: oklch(0.17 0.02 184);
+  --primary: oklch(0.72 0.19 34);
+  --primary-foreground: oklch(0.20 0.03 34);
   --secondary: oklch(0.28 0.006 70);
   --secondary-foreground: oklch(0.975 0.004 80);
   --muted: oklch(0.28 0.006 70);
   --muted-foreground: oklch(0.71 0.012 80);
-  --accent: oklch(0.30 0.02 184);
+  --accent: oklch(0.33 0.05 34);
   --accent-foreground: oklch(0.975 0.004 80);
   --destructive: oklch(0.655 0.20 18);
   --success: oklch(0.70 0.14 163);
@@ -118,20 +119,20 @@
   --warning-foreground: oklch(0.21 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.70 0.11 184);
-  --chart-1: oklch(0.70 0.11 184);
+  --ring: oklch(0.72 0.19 34);
+  --chart-1: oklch(0.72 0.19 34);
   --chart-2: oklch(0.70 0.14 163);
   --chart-3: oklch(0.78 0.15 72);
   --chart-4: oklch(0.655 0.20 18);
   --chart-5: oklch(0.70 0.02 80);
   --sidebar: oklch(0.225 0.006 70);
   --sidebar-foreground: oklch(0.975 0.004 80);
-  --sidebar-primary: oklch(0.70 0.11 184);
-  --sidebar-primary-foreground: oklch(0.17 0.02 184);
-  --sidebar-accent: oklch(0.30 0.02 184);
+  --sidebar-primary: oklch(0.72 0.19 34);
+  --sidebar-primary-foreground: oklch(0.20 0.03 34);
+  --sidebar-accent: oklch(0.33 0.05 34);
   --sidebar-accent-foreground: oklch(0.975 0.004 80);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.70 0.11 184);
+  --sidebar-ring: oklch(0.72 0.19 34);
 }
 
 @layer base {
