@@ -4,6 +4,7 @@ import { getSale } from "@/server/services/sales.service";
 import { formatIDR } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { PrintButton } from "@/components/reports/print-button";
+import { Letterhead } from "@/components/layout/letterhead";
 import {
   Table,
   TableBody,
@@ -30,13 +31,17 @@ export default async function SaleInvoicePage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold font-sans">{dict.reports.companyName}</h1>
-          <p className="text-sm text-muted-foreground">{dict.reports.companyAddress}</p>
-        </div>
+      <div className="flex justify-end print:hidden">
         <PrintButton />
       </div>
+
+      <Letterhead
+        companyName={dict.reports.companyName}
+        address={dict.reports.companyAddress}
+        phone={dict.reports.companyPhone}
+        email={dict.reports.companyEmail}
+        web={dict.reports.companyWeb}
+      />
 
       <div className="flex items-start justify-between border-y py-3">
         <div>

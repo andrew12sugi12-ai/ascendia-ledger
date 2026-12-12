@@ -19,7 +19,7 @@ export default async function AppLayout({
         <div className="print:hidden">
           <Header userName={user?.name ?? ""} userRole={user?.role ?? ""} />
         </div>
-        <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6 print:overflow-visible print:p-0">
+        <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6 print:overflow-visible print:p-[14mm]">
           {children}
         </main>
       </div>

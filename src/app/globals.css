@@ -152,10 +152,13 @@
   }
 }
 
-/* Print / Save-as-PDF: clean white report, no app chrome. */
+/* Print / Save-as-PDF: clean white report, no app chrome. A zero @page margin
+   removes the browser's injected header/footer (date, URL, page number); the
+   document's real margins come from the printed content's own padding
+   (main → print:p-[14mm]). */
 @media print {
   @page {
-    margin: 16mm;
+    margin: 0;
     size: A4;
   }
   html,

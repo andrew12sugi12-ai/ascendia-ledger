@@ -82,11 +82,11 @@ export function CommunicationHub({
 
   const selected = customers.find((c) => c.id === selectedId) ?? null;
 
-  const loadConvo = useCallback(async (id: string) => {
-    setLoadingConvo(true);
+  const loadConvo = useCallback(async (id: string, opts?: { quiet?: boolean }) => {
+    if (!opts?.quiet) setLoadingConvo(true);
     const res = await getConversationAction(id);
     setConvo(res.ok ? (res.messages as ConvoMsg[]) : []);
-    setLoadingConvo(false);
+    if (!opts?.quiet) setLoadingConvo(false);
   }, []);
 
   const filtered = customers
@@ -158,6 +158,20 @@ export function CommunicationHub({
     // Run once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Live conversation: once a customer is open and the API is connected, quietly
+  // re-poll the thread so inbound replies and delivery/read updates appear on
+  // their own. Pauses while the tab is hidden; the spinner only shows on manual
+  // refresh, never on these background polls.
+  useEffect(() => {
+    if (!selectedId || !apiConfigured) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadConvo(selectedId, { quiet: true });
+      }
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [selectedId, apiConfigured, loadConvo]);
 
   // Variant of genMessage that resolves the customer by id (used right after
   // selecting, before `selected` has re-derived).

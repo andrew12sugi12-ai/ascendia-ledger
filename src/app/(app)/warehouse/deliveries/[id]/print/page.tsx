@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import { getDeliveryNoteForPrint } from "@/server/services/warehouse.service";
 import { PrintButton } from "@/components/warehouse/print-button";
+import { Letterhead } from "@/components/layout/letterhead";
 
 function fmtQty(n: number) {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
@@ -22,11 +23,15 @@ export default async function SuratJalanPrintPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-2 text-sm print:p-0">
+      <Letterhead
+        companyName={dict.reports.companyName}
+        address={dict.reports.companyAddress}
+        phone={dict.reports.companyPhone}
+        email={dict.reports.companyEmail}
+        web={dict.reports.companyWeb}
+      />
       <div className="flex items-start justify-between">
-        <div>
-          <p className="text-lg font-bold">PT ASCENDIA AGNI PERKASA</p>
-          <p className="text-xs text-muted-foreground">{t.deliveryNote}</p>
-        </div>
+        <p className="text-lg font-semibold uppercase">{t.deliveryNote}</p>
         <div className="text-right">
           <p className="font-mono text-base font-semibold">{note.number}</p>
           <p className="text-xs text-muted-foreground">
