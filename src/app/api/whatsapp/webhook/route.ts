@@ -59,6 +59,16 @@ export async function POST(req: Request) {
       for (const change of changes) {
         const value = (change as { value?: Record<string, unknown> }).value ?? {};
 
+        // Sender display names WhatsApp includes alongside the messages, so an
+        // auto-created contact gets a real name instead of just a number.
+        const contacts = (value.contacts as Record<string, unknown>[] | undefined) ?? [];
+        const nameByWaId = new Map<string, string>();
+        for (const c of contacts) {
+          const cid = c.wa_id ? String(c.wa_id) : "";
+          const nm = (c.profile as { name?: string } | undefined)?.name;
+          if (cid && nm) nameByWaId.set(cid, nm);
+        }
+
         // Inbound customer messages.
         const messages = (value.messages as Record<string, unknown>[] | undefined) ?? [];
         for (const m of messages) {
@@ -71,15 +81,28 @@ export async function POST(req: Request) {
               : `[${type}]`;
           if (!from) continue;
 
-          const customer = await findCustomerByPhone(from);
-          if (!customer) continue; // unknown sender — ignore
+          // Match to a saved customer, or auto-create a contact for an unknown
+          // number so new leads / walk-ins who message us still appear in the
+          // Komunikasi inbox instead of being silently dropped.
+          const existing = await findCustomerByPhone(from);
+          let customerId: string;
+          if (existing) {
+            customerId = existing.id;
+          } else {
+            const created = await prisma.customer.create({
+              data: { name: nameByWaId.get(from) || from, phone: from },
+              select: { id: true },
+            });
+            customerId = created.id;
+          }
+
           if (waId) {
             const exists = await prisma.whatsappMessage.findUnique({ where: { waMessageId: waId } });
             if (exists) continue; // dedupe redelivered webhooks
           }
           await prisma.whatsappMessage.create({
             data: {
-              customerId: customer.id,
+              customerId,
               direction: "INBOUND",
               status: "RECEIVED",
               body: text,
