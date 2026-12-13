@@ -11,6 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -141,178 +149,195 @@ export function LandedCostForm({
     }
   }
 
+  const canSubmit = !isSubmitting && (allocatable > 0 || ppnImpor > 0) && !!offsetAccountId;
+
   return (
     <div className="space-y-6">
-      <p className="max-w-3xl text-sm text-muted-foreground">{t.help}</p>
+      <p className="max-w-2xl text-sm text-muted-foreground">{t.help}</p>
 
-      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label>{t.freight}</Label>
-          <CurrencyInput value={freight} onValueChange={(v) => setFreight(v ?? 0)} />
-          <p className="text-xs text-muted-foreground">{t.freightHint}</p>
+      <div className="grid items-start gap-6 lg:grid-cols-5">
+        {/* Inputs */}
+        <div className="space-y-6 lg:col-span-3">
+          <Card>
+            <CardHeader>
+              <CardTitle>{t.chargesTitle}</CardTitle>
+              <CardDescription>{t.chargesDesc}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>{t.freight}</Label>
+                <CurrencyInput value={freight} onValueChange={(v) => setFreight(v ?? 0)} />
+                <p className="text-xs text-muted-foreground">{t.freightHint}</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t.insurance}</Label>
+                <CurrencyInput value={insurance} onValueChange={(v) => setInsurance(v ?? 0)} />
+                <p className="text-xs text-muted-foreground">{t.insuranceHint}</p>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t.beaMasuk}</Label>
+                <CurrencyInput value={beaMasuk} onValueChange={(v) => setBeaMasuk(v ?? 0)} />
+                <p className="text-xs text-muted-foreground">{t.beaMasukHint}</p>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>{t.ppnImpor}</Label>
+                  {suggestedPpn > 0 && (
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs font-medium text-primary hover:underline"
+                      onClick={() => setPpnImpor(suggestedPpn)}
+                    >
+                      {t.ppnImporApply}: {formatIDR(suggestedPpn)}
+                    </button>
+                  )}
+                </div>
+                <CurrencyInput value={ppnImpor} onValueChange={(v) => setPpnImpor(v ?? 0)} />
+                <p className="text-xs text-muted-foreground">{t.ppnImporHint}</p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{t.paymentTitle}</CardTitle>
+              <CardDescription>{t.paymentDesc}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-5 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>{t.offsetAccount}</Label>
+                <Select
+                  items={offsetItems}
+                  value={offsetAccountId}
+                  onValueChange={(v) => setOffsetAccountId(v ?? "")}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Kas / Bank / Hutang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {offsetAccounts.map((a) => (
+                      <SelectItem key={a.id} value={a.id}>
+                        {a.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{dict.common.date}</Label>
+                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t.reference}</Label>
+                <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+              </div>
+            </CardContent>
+          </Card>
         </div>
-        <div className="space-y-2">
-          <Label>{t.insurance}</Label>
-          <CurrencyInput value={insurance} onValueChange={(v) => setInsurance(v ?? 0)} />
-          <p className="text-xs text-muted-foreground">{t.insuranceHint}</p>
-        </div>
-        <div className="space-y-2">
-          <Label>{t.beaMasuk}</Label>
-          <CurrencyInput value={beaMasuk} onValueChange={(v) => setBeaMasuk(v ?? 0)} />
-          <p className="text-xs text-muted-foreground">{t.beaMasukHint}</p>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label>{t.ppnImpor}</Label>
-            {suggestedPpn > 0 && (
-              <button
-                type="button"
-                className="text-xs text-primary hover:underline"
-                onClick={() => setPpnImpor(suggestedPpn)}
-              >
-                {t.ppnImporApply}: {formatIDR(suggestedPpn)}
-              </button>
-            )}
-          </div>
-          <CurrencyInput value={ppnImpor} onValueChange={(v) => setPpnImpor(v ?? 0)} />
-          <p className="text-xs text-muted-foreground">{t.ppnImporHint}</p>
-        </div>
-        <div className="space-y-2">
-          <Label>{dict.common.date}</Label>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label>{t.offsetAccount}</Label>
-          <Select
-            items={offsetItems}
-            value={offsetAccountId}
-            onValueChange={(v) => setOffsetAccountId(v ?? "")}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Kas/Bank/Hutang" />
-            </SelectTrigger>
-            <SelectContent>
-              {offsetAccounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-2">
-          <Label>{t.reference}</Label>
-          <Input value={reference} onChange={(e) => setReference(e.target.value)} />
-        </div>
+
+        {/* Live cost stack + total (pinned alongside the inputs) */}
+        <Card className="lg:sticky lg:top-6 lg:col-span-2">
+          <CardHeader>
+            <CardTitle>{t.stackTitle}</CardTitle>
+            <CardDescription>{t.stackDesc}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <Row label={t.goodsFob} value={goodsFob} muted />
+            <Row label={`+ ${t.freight}`} value={freight} muted />
+            <Row label={`+ ${t.insurance}`} value={insurance} muted />
+            <Separator />
+            <Row label={`= ${t.cif}`} value={cif} medium />
+            <Row label={`+ ${t.beaMasuk}`} value={beaMasuk} muted />
+            <Separator />
+            <Row label={`= ${t.nilaiImpor}`} value={nilaiImpor} semibold />
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>{t.ppnImporBase}</span>
+              <span>{formatIDR(suggestedPpn)}</span>
+            </div>
+            <Separator />
+            <Row label={t.importCosts} value={allocatable} muted />
+            <Row label={t.ppnImpor} value={ppnImpor} muted />
+            <div className="mt-1 flex items-baseline justify-between rounded-md bg-muted/50 px-3 py-2">
+              <span className="font-medium">{t.offsetTotal}</span>
+              <span className="text-lg font-semibold tabular-nums">{formatIDR(allocatable + ppnImpor)}</span>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* FOB -> CIF -> Nilai Impor cost stack */}
-      <div className="max-w-md space-y-1 rounded-lg border bg-muted/30 p-4 text-sm">
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">{t.goodsFob}</span>
-          <span>{formatIDR(goodsFob)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">+ {t.freight}</span>
-          <span>{formatIDR(freight)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">+ {t.insurance}</span>
-          <span>{formatIDR(insurance)}</span>
-        </div>
-        <div className="flex justify-between border-t pt-1 font-medium">
-          <span>= {t.cif}</span>
-          <span>{formatIDR(cif)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">+ {t.beaMasuk}</span>
-          <span>{formatIDR(beaMasuk)}</span>
-        </div>
-        <div className="flex justify-between border-t pt-1 font-semibold">
-          <span>= {t.nilaiImpor}</span>
-          <span>{formatIDR(nilaiImpor)}</span>
-        </div>
-        <div className="flex justify-between text-muted-foreground">
-          <span>{t.ppnImporBase}</span>
-          <span>{formatIDR(suggestedPpn)}</span>
-        </div>
-      </div>
-
-      <div className="space-y-2">
-        <Label>{t.applyToProducts}</Label>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10" />
-              <TableHead>{dict.products.sku}</TableHead>
-              <TableHead>{dict.common.name}</TableHead>
-              <TableHead className="text-right">{t.purchased}</TableHead>
-              <TableHead className="text-right">{t.inStock}</TableHead>
-              <TableHead className="text-right">{t.allocated}</TableHead>
-              <TableHead className="text-right">{t.toCOGS}</TableHead>
-              <TableHead className="text-right">{t.toInventory}</TableHead>
-              <TableHead className="text-right">{t.newUnitCost}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {lines.map((l) => {
-              const row = preview.rows.find((r) => r.id === l.id);
-              return (
-                <TableRow key={l.id}>
-                  <TableCell>
-                    <input
-                      type="checkbox"
-                      checked={!!selected[l.id]}
-                      onChange={(e) =>
-                        setSelected((s) => ({ ...s, [l.id]: e.target.checked }))
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="font-mono">{l.sku}</TableCell>
-                  <TableCell>{l.name}</TableCell>
-                  <TableCell className="text-right">{l.purchasedQty}</TableCell>
-                  <TableCell className="text-right">{l.onHand}</TableCell>
-                  <TableCell className="text-right">{row ? formatIDR(row.allocated) : "—"}</TableCell>
-                  <TableCell className="text-right">{row ? formatIDR(row.toCOGS) : "—"}</TableCell>
-                  <TableCell className="text-right">{row ? formatIDR(row.toInventory) : "—"}</TableCell>
-                  <TableCell className="text-right">
-                    {row && row.newUnitCost !== l.unitCost ? (
-                      <span className="font-medium">{formatIDR(row.newUnitCost)}</span>
-                    ) : (
-                      formatIDR(l.unitCost)
-                    )}
-                  </TableCell>
+      {/* Allocation of the import costs into product cost */}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t.applyToProducts}</CardTitle>
+          <CardDescription>{t.allocationDesc}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10" />
+                  <TableHead>{dict.products.sku}</TableHead>
+                  <TableHead className="text-right">{t.inStock}/{t.purchased}</TableHead>
+                  <TableHead className="text-right">{t.allocated}</TableHead>
+                  <TableHead className="text-right">{t.toCOGS}</TableHead>
+                  <TableHead className="text-right">{t.toInventory}</TableHead>
+                  <TableHead className="text-right">{t.newUnitCost}</TableHead>
                 </TableRow>
-              );
-            })}
-          </TableBody>
-          {preview.rows.length > 0 && (
-            <TableFooter>
-              <TableRow>
-                <TableCell colSpan={6}>{dict.common.total}</TableCell>
-                <TableCell className="text-right">{formatIDR(preview.totalToCOGS)}</TableCell>
-                <TableCell className="text-right">{formatIDR(preview.totalToInventory)}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableFooter>
-          )}
-        </Table>
-      </div>
-
-      {(allocatable > 0 || ppnImpor > 0) && (
-        <p className="max-w-3xl text-sm">
-          {t.offsetTotal}: <span className="font-semibold">{formatIDR(allocatable + ppnImpor)}</span>
-          {ppnImpor > 0 && (
-            <span className="text-muted-foreground">
-              {" "}
-              ({t.importCosts} {formatIDR(allocatable)} + {t.ppnImpor} {formatIDR(ppnImpor)})
-            </span>
-          )}
-        </p>
-      )}
+              </TableHeader>
+              <TableBody>
+                {lines.map((l) => {
+                  const row = preview.rows.find((r) => r.id === l.id);
+                  return (
+                    <TableRow key={l.id} className={selected[l.id] ? "" : "opacity-50"}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={!!selected[l.id]}
+                          onChange={(e) =>
+                            setSelected((s) => ({ ...s, [l.id]: e.target.checked }))
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">{l.name}</div>
+                        <div className="font-mono text-xs text-muted-foreground">{l.sku}</div>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {l.onHand} / {l.purchasedQty}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.allocated) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.toCOGS) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.toInventory) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {row && row.newUnitCost !== l.unitCost ? (
+                          <span className="font-medium text-primary">{formatIDR(row.newUnitCost)}</span>
+                        ) : (
+                          formatIDR(l.unitCost)
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+              {preview.rows.length > 0 && (
+                <TableFooter>
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-right font-medium">{dict.common.total}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(preview.totalToCOGS)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(preview.totalToInventory)}</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableFooter>
+              )}
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="flex gap-2">
-        <Button onClick={onSubmit} disabled={isSubmitting || (allocatable <= 0 && ppnImpor <= 0) || !offsetAccountId}>
+        <Button onClick={onSubmit} disabled={!canSubmit}>
           {isSubmitting ? dict.common.saving : t.record}
         </Button>
         <Button
@@ -323,6 +348,31 @@ export function LandedCostForm({
           {dict.common.cancel}
         </Button>
       </div>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  muted,
+  medium,
+  semibold,
+}: {
+  label: string;
+  value: number;
+  muted?: boolean;
+  medium?: boolean;
+  semibold?: boolean;
+}) {
+  return (
+    <div className="flex justify-between">
+      <span className={muted ? "text-muted-foreground" : medium ? "font-medium" : semibold ? "font-semibold" : ""}>
+        {label}
+      </span>
+      <span className={`tabular-nums ${semibold ? "font-semibold" : medium ? "font-medium" : ""}`}>
+        {formatIDR(value)}
+      </span>
     </div>
   );
 }
