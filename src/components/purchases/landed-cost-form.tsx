@@ -60,14 +60,22 @@ export function LandedCostForm({
   const [selected, setSelected] = useState<Record<string, boolean>>(
     Object.fromEntries(lines.map((l) => [l.id, true]))
   );
-  const [totalCost, setTotalCost] = useState<number>(0);
+  const [freight, setFreight] = useState<number>(0);
+  const [insurance, setInsurance] = useState<number>(0);
+  const [beaMasuk, setBeaMasuk] = useState<number>(0);
   const [ppnImpor, setPpnImpor] = useState<number>(0);
   const [offsetAccountId, setOffsetAccountId] = useState<string>("");
 
-  // Nilai Impor = goods value (CIF, the purchase) + bea masuk. PPN Impor is
-  // 11% of that; the user can auto-fill it or type the exact figure from the PIB.
-  const goodsTotal = lines.reduce((s, l) => s + l.lineValue, 0);
-  const suggestedPpn = ppnOn(goodsTotal + (totalCost || 0));
+  // The import cost stack, built up from the supplier's FOB price:
+  //   Goods (FOB) + Freight + Insurance = CIF
+  //   CIF + Bea Masuk                   = Nilai Impor   (the PPN base)
+  // freight + insurance + bea masuk are all costs of the goods, so all three
+  // are allocated into inventory. PPN Impor is 11% of Nilai Impor.
+  const goodsFob = lines.reduce((s, l) => s + l.lineValue, 0);
+  const cif = round2(goodsFob + (freight || 0) + (insurance || 0));
+  const nilaiImpor = round2(cif + (beaMasuk || 0));
+  const allocatable = round2((freight || 0) + (insurance || 0) + (beaMasuk || 0));
+  const suggestedPpn = ppnOn(nilaiImpor);
   const [date, setDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState("");
   const [memo, setMemo] = useState("");
@@ -79,7 +87,7 @@ export function LandedCostForm({
   const preview = useMemo(() => {
     const chosen = lines.filter((l) => selected[l.id]);
     const totalValue = chosen.reduce((s, l) => s + l.lineValue, 0);
-    const total = round2(totalCost || 0);
+    const total = allocatable;
     if (chosen.length === 0 || totalValue <= 0 || total <= 0) {
       return { rows: [], totalToInventory: 0, totalToCOGS: 0 };
     }
@@ -104,17 +112,19 @@ export function LandedCostForm({
       totalToInventory: round2(rows.reduce((s, r) => s + r.toInventory, 0)),
       totalToCOGS: round2(rows.reduce((s, r) => s + r.toCOGS, 0)),
     };
-  }, [lines, selected, totalCost]);
+  }, [lines, selected, allocatable]);
 
   async function onSubmit() {
     const selectedLineIds = lines.filter((l) => selected[l.id]).map((l) => l.id);
-    if (totalCost > 0 && selectedLineIds.length === 0) return toast.error(t.noLinesSelected);
+    if (allocatable > 0 && selectedLineIds.length === 0) return toast.error(t.noLinesSelected);
     setIsSubmitting(true);
     try {
       await recordLandedCostAction({
         purchaseId,
         selectedLineIds,
-        totalCost,
+        freight,
+        insurance,
+        beaMasuk,
         ppnImpor,
         offsetAccountId,
         date: new Date(date),
@@ -137,9 +147,19 @@ export function LandedCostForm({
 
       <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>{t.totalCost}</Label>
-          <CurrencyInput value={totalCost} onValueChange={(v) => setTotalCost(v ?? 0)} />
-          <p className="text-xs text-muted-foreground">{t.totalCostHint}</p>
+          <Label>{t.freight}</Label>
+          <CurrencyInput value={freight} onValueChange={(v) => setFreight(v ?? 0)} />
+          <p className="text-xs text-muted-foreground">{t.freightHint}</p>
+        </div>
+        <div className="space-y-2">
+          <Label>{t.insurance}</Label>
+          <CurrencyInput value={insurance} onValueChange={(v) => setInsurance(v ?? 0)} />
+          <p className="text-xs text-muted-foreground">{t.insuranceHint}</p>
+        </div>
+        <div className="space-y-2">
+          <Label>{t.beaMasuk}</Label>
+          <CurrencyInput value={beaMasuk} onValueChange={(v) => setBeaMasuk(v ?? 0)} />
+          <p className="text-xs text-muted-foreground">{t.beaMasukHint}</p>
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -183,6 +203,38 @@ export function LandedCostForm({
         <div className="space-y-2">
           <Label>{t.reference}</Label>
           <Input value={reference} onChange={(e) => setReference(e.target.value)} />
+        </div>
+      </div>
+
+      {/* FOB -> CIF -> Nilai Impor cost stack */}
+      <div className="max-w-md space-y-1 rounded-lg border bg-muted/30 p-4 text-sm">
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">{t.goodsFob}</span>
+          <span>{formatIDR(goodsFob)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">+ {t.freight}</span>
+          <span>{formatIDR(freight)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">+ {t.insurance}</span>
+          <span>{formatIDR(insurance)}</span>
+        </div>
+        <div className="flex justify-between border-t pt-1 font-medium">
+          <span>= {t.cif}</span>
+          <span>{formatIDR(cif)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted-foreground">+ {t.beaMasuk}</span>
+          <span>{formatIDR(beaMasuk)}</span>
+        </div>
+        <div className="flex justify-between border-t pt-1 font-semibold">
+          <span>= {t.nilaiImpor}</span>
+          <span>{formatIDR(nilaiImpor)}</span>
+        </div>
+        <div className="flex justify-between text-muted-foreground">
+          <span>{t.ppnImporBase}</span>
+          <span>{formatIDR(suggestedPpn)}</span>
         </div>
       </div>
 
@@ -247,20 +299,20 @@ export function LandedCostForm({
         </Table>
       </div>
 
-      {(totalCost > 0 || ppnImpor > 0) && (
+      {(allocatable > 0 || ppnImpor > 0) && (
         <p className="max-w-3xl text-sm">
-          {t.offsetTotal}: <span className="font-semibold">{formatIDR(totalCost + ppnImpor)}</span>
+          {t.offsetTotal}: <span className="font-semibold">{formatIDR(allocatable + ppnImpor)}</span>
           {ppnImpor > 0 && (
             <span className="text-muted-foreground">
               {" "}
-              ({t.totalCost} {formatIDR(totalCost)} + {t.ppnImpor} {formatIDR(ppnImpor)})
+              ({t.importCosts} {formatIDR(allocatable)} + {t.ppnImpor} {formatIDR(ppnImpor)})
             </span>
           )}
         </p>
       )}
 
       <div className="flex gap-2">
-        <Button onClick={onSubmit} disabled={isSubmitting || (totalCost <= 0 && ppnImpor <= 0) || !offsetAccountId}>
+        <Button onClick={onSubmit} disabled={isSubmitting || (allocatable <= 0 && ppnImpor <= 0) || !offsetAccountId}>
           {isSubmitting ? dict.common.saving : t.record}
         </Button>
         <Button

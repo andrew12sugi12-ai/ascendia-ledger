@@ -8,9 +8,15 @@ const COGS_ACCOUNT_CODE = "5000";
 
 export type LandedCostInput = {
   purchaseId: string;
-  // The purchase lines the customs bill (bea masuk) applies to.
+  // The purchase lines the import costs apply to.
   selectedLineIds: string[];
-  totalCost: number; // bea masuk / landed cost in IDR — allocated into inventory
+  // The FOB->CIF->Nilai Impor cost stack, all in IDR. freight + insurance turn
+  // the supplier's FOB price into CIF; bea masuk is added on top to reach Nilai
+  // Impor. All three are real costs of the goods, so they are allocated into
+  // inventory (and COGS for units already sold), exactly like any landed cost.
+  freight?: number; // ocean/air freight-in
+  insurance?: number; // cargo insurance
+  beaMasuk?: number; // import duty (by HS code)
   // Import VAT (PPN Impor) from the PIB, in IDR. NOT a cost: it is claimable
   // input VAT, posted to PPN Masukan (1300), and does not touch inventory.
   ppnImpor?: number;
@@ -105,11 +111,18 @@ export async function recordLandedCost(input: LandedCostInput) {
     const selected = purchase.lines.filter((l) => input.selectedLineIds.includes(l.id));
     const totalValue = selected.reduce((s, l) => s + Number(l.lineTotal), 0);
 
-    const total = round2(input.totalCost);
+    const freight = round2(input.freight ?? 0);
+    const insurance = round2(input.insurance ?? 0);
+    const beaMasuk = round2(input.beaMasuk ?? 0);
     const ppnImpor = round2(input.ppnImpor ?? 0);
-    if (total < 0 || ppnImpor < 0) throw new Error("Amounts cannot be negative");
-    if (total + ppnImpor <= 0) throw new Error("Enter a bea masuk or PPN Impor amount greater than zero");
-    // Bea masuk needs products to allocate against; PPN Impor does not.
+    if (freight < 0 || insurance < 0 || beaMasuk < 0 || ppnImpor < 0) {
+      throw new Error("Amounts cannot be negative");
+    }
+    // All of freight + insurance + bea masuk are costs of the goods and get
+    // allocated into inventory/COGS; PPN Impor is handled separately.
+    const total = round2(freight + insurance + beaMasuk);
+    if (total + ppnImpor <= 0) throw new Error("Enter an import cost or PPN Impor amount greater than zero");
+    // The allocatable costs need products to allocate against; PPN Impor does not.
     if (total > 0) {
       if (selected.length === 0) throw new Error("Select at least one product the cost applies to");
       if (totalValue <= 0) throw new Error("Selected products have no value to allocate against");
@@ -176,12 +189,12 @@ export async function recordLandedCost(input: LandedCostInput) {
     if (ppnImpor > 0 && ppnAccount) {
       lines.push({ accountId: ppnAccount.id, debit: ppnImpor, credit: 0, description: "PPN Masukan (PPN Impor)" });
     }
-    lines.push({ accountId: offsetAccount.id, debit: 0, credit: round2(total + ppnImpor), description: input.memo ?? "Bea masuk + PPN Impor" });
+    lines.push({ accountId: offsetAccount.id, debit: 0, credit: round2(total + ppnImpor), description: input.memo ?? "Biaya impor (freight/asuransi/bea masuk) + PPN Impor" });
 
     const journalEntry = await createJournalEntry(
       {
         date: input.date,
-        memo: input.memo || `Bea masuk / PPN Impor — ${purchase.reference ?? purchase.id}`,
+        memo: input.memo || `Biaya impor / PPN Impor — ${purchase.reference ?? purchase.id}`,
         reference: input.reference,
         sourceType: JournalSourceType.LANDED_COST,
         createdById: input.createdById,
@@ -190,6 +203,6 @@ export async function recordLandedCost(input: LandedCostInput) {
       tx
     );
 
-    return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total, ppnImpor };
+    return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total, freight, insurance, beaMasuk, ppnImpor };
   });
 }

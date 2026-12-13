@@ -4,21 +4,24 @@ export const landedCostSchema = z
   .object({
     purchaseId: z.string().min(1),
     selectedLineIds: z.array(z.string().min(1)),
-    totalCost: z.number().nonnegative("Amount cannot be negative"),
+    // FOB -> CIF -> Nilai Impor cost stack, all allocated into inventory.
+    freight: z.number().nonnegative("Amount cannot be negative").optional(),
+    insurance: z.number().nonnegative("Amount cannot be negative").optional(),
+    beaMasuk: z.number().nonnegative("Amount cannot be negative").optional(),
     ppnImpor: z.number().nonnegative("Amount cannot be negative").optional(),
     offsetAccountId: z.string().min(1, "Choose where the cost is owed/paid"),
     date: z.date(),
     reference: z.string().optional(),
     memo: z.string().optional(),
   })
-  .refine((v) => v.totalCost + (v.ppnImpor ?? 0) > 0, {
-    message: "Enter a bea masuk or PPN Impor amount greater than zero",
-    path: ["totalCost"],
-  })
-  // Bea masuk is allocated into inventory, so it needs selected products.
-  .refine((v) => v.totalCost <= 0 || v.selectedLineIds.length >= 1, {
-    message: "Select at least one product the bea masuk applies to",
-    path: ["selectedLineIds"],
-  });
+  .refine(
+    (v) => (v.freight ?? 0) + (v.insurance ?? 0) + (v.beaMasuk ?? 0) + (v.ppnImpor ?? 0) > 0,
+    { message: "Enter an import cost or PPN Impor amount greater than zero", path: ["beaMasuk"] }
+  )
+  // Allocatable costs (freight/insurance/bea masuk) need selected products.
+  .refine(
+    (v) => (v.freight ?? 0) + (v.insurance ?? 0) + (v.beaMasuk ?? 0) <= 0 || v.selectedLineIds.length >= 1,
+    { message: "Select at least one product the import costs apply to", path: ["selectedLineIds"] }
+  );
 
 export type LandedCostFormInput = z.infer<typeof landedCostSchema>;
