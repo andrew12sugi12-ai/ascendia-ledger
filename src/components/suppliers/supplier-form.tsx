@@ -46,6 +46,7 @@ export function SupplierForm({
       phone: "",
       email: "",
       address: "",
+      npwp: "",
       isActive: true,
       openingBalance: 0,
     },
@@ -134,6 +135,20 @@ export function SupplierForm({
               <FormControl>
                 <Input placeholder={dict.common.optional} {...field} />
               </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="npwp"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{dict.contacts.npwp}</FormLabel>
+              <FormControl>
+                <Input placeholder="00.000.000.0-000.000" {...field} value={field.value ?? ""} />
+              </FormControl>
+              <p className="text-xs text-muted-foreground">{dict.contacts.npwpHelp}</p>
               <FormMessage />
             </FormItem>
           )}

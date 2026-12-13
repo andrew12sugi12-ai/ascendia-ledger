@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import type { CustomerInput } from "@/lib/validation/customer";
+import { normalizeNpwp } from "@/lib/company";
 
 const AR_ACCOUNT_CODE = "1100";
 const OWNERS_EQUITY_ACCOUNT_CODE = "3000";
@@ -35,6 +36,7 @@ export async function createCustomer(input: CustomerInput, createdById?: string)
         phone: input.phone,
         email: input.email,
         address: input.address,
+        npwp: normalizeNpwp(input.npwp),
         isActive: input.isActive,
         openingBalance: new Prisma.Decimal(openingBalance),
         creditLimit: new Prisma.Decimal(input.creditLimit ?? 0),
@@ -83,6 +85,7 @@ export async function updateCustomer(id: string, input: CustomerInput) {
     where: { id },
     data: {
       ...rest,
+      npwp: normalizeNpwp(input.npwp),
       creditLimit: new Prisma.Decimal(creditLimit ?? 0),
       termDays: termDays ?? 0,
       cashOnly: cashOnly ?? false,

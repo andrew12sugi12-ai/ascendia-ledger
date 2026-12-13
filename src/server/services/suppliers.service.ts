@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import type { SupplierInput } from "@/lib/validation/supplier";
+import { normalizeNpwp } from "@/lib/company";
 
 const AP_ACCOUNT_CODE = "2000";
 const OWNERS_EQUITY_ACCOUNT_CODE = "3000";
@@ -34,6 +35,7 @@ export async function createSupplier(input: SupplierInput, createdById?: string)
         phone: input.phone,
         email: input.email,
         address: input.address,
+        npwp: normalizeNpwp(input.npwp),
         isActive: input.isActive,
         openingBalance: new Prisma.Decimal(openingBalance),
       },
@@ -73,5 +75,8 @@ export async function updateSupplier(id: string, input: SupplierInput) {
   // openingBalance is set once (creation/import) and is backed by a journal
   // entry; it is not changed on edit here.
   const { openingBalance: _openingBalance, ...rest } = input;
-  return prisma.supplier.update({ where: { id }, data: rest });
+  return prisma.supplier.update({
+    where: { id },
+    data: { ...rest, npwp: normalizeNpwp(input.npwp) },
+  });
 }

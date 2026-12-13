@@ -317,6 +317,8 @@ export const en = {
   contacts: {
     newCustomer: "New Customer",
     editCustomer: "Edit Customer",
+    npwp: "NPWP (Tax ID)",
+    npwpHelp: "15 or 16 digits. Needed on a Faktur Pajak. Leave blank if none.",
     creditControl: "Credit Control",
     creditLimit: "Credit Limit (IDR)",
     creditLimitHelp: "Max outstanding receivable. 0 = no limit.",
@@ -1250,6 +1252,8 @@ export const id: Dict = {
   contacts: {
     newCustomer: "Pelanggan Baru",
     editCustomer: "Ubah Pelanggan",
+    npwp: "NPWP",
+    npwpHelp: "15 atau 16 digit. Diperlukan untuk Faktur Pajak. Kosongkan jika tidak ada.",
     creditControl: "Kontrol Kredit",
     creditLimit: "Batas Kredit (IDR)",
     creditLimitHelp: "Maksimum sisa piutang. 0 = tanpa batas.",

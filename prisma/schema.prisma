@@ -209,6 +209,9 @@ model Supplier {
   phone          String?
   email          String?
   address        String?
+  // Tax ID (NPWP) — lets us capture input PPN (PPN Masukan) from this supplier's
+  // Faktur Pajak and claim it back.
+  npwp           String?
   isActive       Boolean   @default(true)
   openingBalance Decimal   @default(0) @db.Decimal(18, 2)
 
@@ -241,6 +244,9 @@ model Customer {
   phone          String?
   email          String?
   address        String?
+  // Tax ID (NPWP / NIK) — required on a Faktur Pajak for this buyer. Null for a
+  // non-registered buyer (faktur then uses NPWP 00.000.000.0-000.000).
+  npwp           String?
   isActive       Boolean   @default(true)
   openingBalance Decimal   @default(0) @db.Decimal(18, 2)
   // Credit control (B2B tempo terms)

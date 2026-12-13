@@ -24,6 +24,7 @@ export default async function EditSupplierPage({
           phone: supplier.phone ?? "",
           email: supplier.email ?? "",
           address: supplier.address ?? "",
+          npwp: supplier.npwp ?? "",
           isActive: supplier.isActive,
         }}
       />

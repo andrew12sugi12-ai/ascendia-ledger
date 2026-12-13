@@ -26,6 +26,7 @@ export default async function EditCustomerPage({
           phone: customer.phone ?? "",
           email: customer.email ?? "",
           address: customer.address ?? "",
+          npwp: customer.npwp ?? "",
           isActive: customer.isActive,
           creditLimit: Number(customer.creditLimit),
           termDays: customer.termDays,
