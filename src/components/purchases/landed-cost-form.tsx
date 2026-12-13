@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { recordLandedCostAction } from "@/server/actions/landed-cost.actions";
+import { ppnOn } from "@/lib/company";
 import { formatIDR } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,7 +61,13 @@ export function LandedCostForm({
     Object.fromEntries(lines.map((l) => [l.id, true]))
   );
   const [totalCost, setTotalCost] = useState<number>(0);
+  const [ppnImpor, setPpnImpor] = useState<number>(0);
   const [offsetAccountId, setOffsetAccountId] = useState<string>("");
+
+  // Nilai Impor = goods value (CIF, the purchase) + bea masuk. PPN Impor is
+  // 11% of that; the user can auto-fill it or type the exact figure from the PIB.
+  const goodsTotal = lines.reduce((s, l) => s + l.lineValue, 0);
+  const suggestedPpn = ppnOn(goodsTotal + (totalCost || 0));
   const [date, setDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [reference, setReference] = useState("");
   const [memo, setMemo] = useState("");
@@ -101,13 +108,14 @@ export function LandedCostForm({
 
   async function onSubmit() {
     const selectedLineIds = lines.filter((l) => selected[l.id]).map((l) => l.id);
-    if (selectedLineIds.length === 0) return toast.error(t.noLinesSelected);
+    if (totalCost > 0 && selectedLineIds.length === 0) return toast.error(t.noLinesSelected);
     setIsSubmitting(true);
     try {
       await recordLandedCostAction({
         purchaseId,
         selectedLineIds,
         totalCost,
+        ppnImpor,
         offsetAccountId,
         date: new Date(date),
         reference,
@@ -131,6 +139,23 @@ export function LandedCostForm({
         <div className="space-y-2">
           <Label>{t.totalCost}</Label>
           <CurrencyInput value={totalCost} onValueChange={(v) => setTotalCost(v ?? 0)} />
+          <p className="text-xs text-muted-foreground">{t.totalCostHint}</p>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label>{t.ppnImpor}</Label>
+            {suggestedPpn > 0 && (
+              <button
+                type="button"
+                className="text-xs text-primary hover:underline"
+                onClick={() => setPpnImpor(suggestedPpn)}
+              >
+                {t.ppnImporApply}: {formatIDR(suggestedPpn)}
+              </button>
+            )}
+          </div>
+          <CurrencyInput value={ppnImpor} onValueChange={(v) => setPpnImpor(v ?? 0)} />
+          <p className="text-xs text-muted-foreground">{t.ppnImporHint}</p>
         </div>
         <div className="space-y-2">
           <Label>{dict.common.date}</Label>
@@ -222,8 +247,20 @@ export function LandedCostForm({
         </Table>
       </div>
 
+      {(totalCost > 0 || ppnImpor > 0) && (
+        <p className="max-w-3xl text-sm">
+          {t.offsetTotal}: <span className="font-semibold">{formatIDR(totalCost + ppnImpor)}</span>
+          {ppnImpor > 0 && (
+            <span className="text-muted-foreground">
+              {" "}
+              ({t.totalCost} {formatIDR(totalCost)} + {t.ppnImpor} {formatIDR(ppnImpor)})
+            </span>
+          )}
+        </p>
+      )}
+
       <div className="flex gap-2">
-        <Button onClick={onSubmit} disabled={isSubmitting || totalCost <= 0 || !offsetAccountId}>
+        <Button onClick={onSubmit} disabled={isSubmitting || (totalCost <= 0 && ppnImpor <= 0) || !offsetAccountId}>
           {isSubmitting ? dict.common.saving : t.record}
         </Button>
         <Button

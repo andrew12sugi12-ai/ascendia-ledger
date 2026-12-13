@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
+import { PPN_ACCOUNTS } from "@/lib/company";
 
 const INVENTORY_ACCOUNT_CODE = "1200";
 const COGS_ACCOUNT_CODE = "5000";
@@ -9,7 +10,10 @@ export type LandedCostInput = {
   purchaseId: string;
   // The purchase lines the customs bill (bea masuk) applies to.
   selectedLineIds: string[];
-  totalCost: number; // total additional cost (e.g. bea masuk) in IDR
+  totalCost: number; // bea masuk / landed cost in IDR — allocated into inventory
+  // Import VAT (PPN Impor) from the PIB, in IDR. NOT a cost: it is claimable
+  // input VAT, posted to PPN Masukan (1300), and does not touch inventory.
+  ppnImpor?: number;
   offsetAccountId: string; // where the cost is owed/paid from (payable or cash)
   date: Date;
   reference?: string | null;
@@ -99,28 +103,37 @@ export async function recordLandedCost(input: LandedCostInput) {
     });
 
     const selected = purchase.lines.filter((l) => input.selectedLineIds.includes(l.id));
-    if (selected.length === 0) throw new Error("Select at least one product the cost applies to");
-
     const totalValue = selected.reduce((s, l) => s + Number(l.lineTotal), 0);
-    if (totalValue <= 0) throw new Error("Selected products have no value to allocate against");
-    if (input.totalCost <= 0) throw new Error("Enter a cost greater than zero");
 
-    const [inventoryAccount, cogsAccount, offsetAccount] = await Promise.all([
+    const total = round2(input.totalCost);
+    const ppnImpor = round2(input.ppnImpor ?? 0);
+    if (total < 0 || ppnImpor < 0) throw new Error("Amounts cannot be negative");
+    if (total + ppnImpor <= 0) throw new Error("Enter a bea masuk or PPN Impor amount greater than zero");
+    // Bea masuk needs products to allocate against; PPN Impor does not.
+    if (total > 0) {
+      if (selected.length === 0) throw new Error("Select at least one product the cost applies to");
+      if (totalValue <= 0) throw new Error("Selected products have no value to allocate against");
+    }
+
+    const [inventoryAccount, cogsAccount, offsetAccount, ppnAccount] = await Promise.all([
       tx.account.findUnique({ where: { code: INVENTORY_ACCOUNT_CODE } }),
       tx.account.findUnique({ where: { code: COGS_ACCOUNT_CODE } }),
       tx.account.findUnique({ where: { id: input.offsetAccountId } }),
+      ppnImpor > 0 ? tx.account.findUnique({ where: { code: PPN_ACCOUNTS.masukan } }) : Promise.resolve(null),
     ]);
     if (!inventoryAccount || !cogsAccount) {
       throw new Error("Inventory (1200) or COGS (5000) account is not configured");
     }
     if (!offsetAccount) throw new Error("Offset account not found");
+    if (ppnImpor > 0 && !ppnAccount) {
+      throw new Error(`PPN Masukan (${PPN_ACCOUNTS.masukan}) account is not configured`);
+    }
 
-    const total = round2(input.totalCost);
     let allocatedSoFar = 0;
     let totalToInventory = 0;
     let totalToCOGS = 0;
 
-    for (let i = 0; i < selected.length; i++) {
+    for (let i = 0; i < selected.length && total > 0; i++) {
       const line = selected[i];
       const lineValue = Number(line.lineTotal);
       const allocated =
@@ -159,12 +172,16 @@ export async function recordLandedCost(input: LandedCostInput) {
     if (totalToCOGS > 0) {
       lines.push({ accountId: cogsAccount.id, debit: totalToCOGS, credit: 0, description: "Tambahan HPP (unit terjual)" });
     }
-    lines.push({ accountId: offsetAccount.id, debit: 0, credit: total, description: input.memo ?? "Bea masuk / landed cost" });
+    // Claimable import VAT — an asset, not a cost. Does not touch inventory/COGS.
+    if (ppnImpor > 0 && ppnAccount) {
+      lines.push({ accountId: ppnAccount.id, debit: ppnImpor, credit: 0, description: "PPN Masukan (PPN Impor)" });
+    }
+    lines.push({ accountId: offsetAccount.id, debit: 0, credit: round2(total + ppnImpor), description: input.memo ?? "Bea masuk + PPN Impor" });
 
     const journalEntry = await createJournalEntry(
       {
         date: input.date,
-        memo: input.memo || `Landed cost (bea masuk) — ${purchase.reference ?? purchase.id}`,
+        memo: input.memo || `Bea masuk / PPN Impor — ${purchase.reference ?? purchase.id}`,
         reference: input.reference,
         sourceType: JournalSourceType.LANDED_COST,
         createdById: input.createdById,
@@ -173,6 +190,6 @@ export async function recordLandedCost(input: LandedCostInput) {
       tx
     );
 
-    return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total };
+    return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total, ppnImpor };
   });
 }
