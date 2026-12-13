@@ -35,12 +35,15 @@ const CHART_OF_ACCOUNTS: {
   { code: "1100", name: "Piutang Dagang (Accounts Receivable)", type: "ASSET", normalBalance: "DEBIT" },
   { code: "1150", name: "Giro Dalam Penagihan (Giro in Transit)", type: "ASSET", normalBalance: "DEBIT" },
   { code: "1200", name: "Persediaan (Inventory)", type: "ASSET", normalBalance: "DEBIT" },
+  { code: "1300", name: "PPN Masukan (Input VAT)", type: "ASSET", normalBalance: "DEBIT" },
   { code: "1500", name: "Aset Tetap (Fixed Assets)", type: "ASSET", normalBalance: "DEBIT", isLongTerm: true },
   { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET", normalBalance: "CREDIT", isLongTerm: true },
 
   { code: "2000", name: "Hutang Dagang (Accounts Payable)", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2100", name: "Hutang Bank", type: "LIABILITY", normalBalance: "CREDIT", isLongTerm: true },
   { code: "2200", name: "Hutang Pajak", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2210", name: "PPN Keluaran (Output VAT)", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2220", name: "Utang PPN (VAT Payable)", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2300", name: "Hutang Bea Cukai & Impor", type: "LIABILITY", normalBalance: "CREDIT" },
 
   { code: "3000", name: "Modal Pemilik (Owner's Equity)", type: "EQUITY", normalBalance: "CREDIT" },

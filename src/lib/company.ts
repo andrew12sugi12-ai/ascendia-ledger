@@ -38,6 +38,19 @@ export const COMPANY_TAX = {
 /** Effective PPN rate for non-luxury goods (≈ 0.11). */
 export const PPN_EFFECTIVE_RATE = COMPANY_TAX.ppnRate * COMPANY_TAX.ppnDppFactor;
 
+/**
+ * The GL accounts PPN flows through (seeded in prisma/seed.ts). Referenced by
+ * code so the posting logic never hard-codes a magic string:
+ *  - masukan  (1300, asset)     — input VAT paid on purchases, claimable
+ *  - keluaran (2210, liability) — output VAT collected on sales, owed
+ *  - payable  (2220, liability) — net VAT settled to DJP each month
+ */
+export const PPN_ACCOUNTS = {
+  masukan: "1300",
+  keluaran: "2210",
+  payable: "2220",
+} as const;
+
 /** The placeholder NPWP used on a faktur when the buyer has none. */
 export const NPWP_NONE = "00.000.000.0-000.000";
 
