@@ -50,6 +50,8 @@ export default async function EditSalePage({
           salesmanId: sale.salesmanId ?? "",
           paymentAccountId: sale.paymentAccountId,
           reference: sale.reference ?? "",
+          isPpn: sale.isPpn,
+          fakturNumber: sale.fakturNumber ?? "",
           lines: sale.lines.map((l) => ({
             productId: l.productId,
             quantity: Number(l.quantity),

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma, JournalSourceType } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import { InsufficientStockError } from "@/server/errors";
+import { ppnOn, PPN_ACCOUNTS } from "@/lib/company";
 
 const INVENTORY_ACCOUNT_CODE = "1200";
 const SALES_REVENUE_ACCOUNT_CODE = "4000";
@@ -15,6 +16,9 @@ export type RecordSaleInput = {
   paymentAccountId: string;
   reference?: string | null;
   createdById: string;
+  // PPN: when true, add an 11%-effective output VAT and (optionally) its NSFP.
+  isPpn?: boolean;
+  fakturNumber?: string | null;
   lines: { productId: string; quantity: number; unitPrice: number }[];
 };
 
@@ -160,16 +164,39 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
   const totalAmount = saleLines.reduce((sum, l) => sum.plus(l.lineTotal), new Prisma.Decimal(0));
   const totalCOGS = saleLines.reduce((sum, l) => sum.plus(l.lineCOGS), new Prisma.Decimal(0));
 
+  // PPN (output VAT). Held in its own account so revenue stays net of tax; the
+  // customer (AR) / cash owes goods + PPN.
+  const isPpn = !!input.isPpn;
+  const ppnAmount = new Prisma.Decimal(isPpn ? ppnOn(totalAmount.toNumber()) : 0);
+  const grossAmount = totalAmount.plus(ppnAmount);
+
+  let ppnAccountId: string | null = null;
+  if (isPpn && ppnAmount.greaterThan(0)) {
+    const ppnAccount = await tx.account.findUnique({
+      where: { code: PPN_ACCOUNTS.keluaran },
+    });
+    if (!ppnAccount) {
+      throw new Error(`PPN Keluaran (${PPN_ACCOUNTS.keluaran}) account is not configured`);
+    }
+    ppnAccountId = ppnAccount.id;
+  }
+
   const revenueEntry = await createJournalEntry(
     {
       date: input.date,
       reference: input.reference,
-      memo: "Sale to customer",
+      memo: isPpn ? "Sale to customer (incl. PPN)" : "Sale to customer",
       sourceType: JournalSourceType.SALE_REVENUE,
       createdById: input.createdById,
       lines: [
-        { accountId: input.paymentAccountId, debit: totalAmount.toNumber(), credit: 0 },
+        // What the customer owes / pays: goods + PPN.
+        { accountId: input.paymentAccountId, debit: grossAmount.toNumber(), credit: 0 },
+        // Revenue is the net goods value only.
         { accountId: revenueAccount.id, debit: 0, credit: totalAmount.toNumber() },
+        // Output VAT, owed to DJP.
+        ...(ppnAccountId
+          ? [{ accountId: ppnAccountId, debit: 0, credit: ppnAmount.toNumber() }]
+          : []),
       ],
     },
     tx
@@ -200,6 +227,9 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
       reference: input.reference,
       totalAmount,
       totalCOGS,
+      isPpn,
+      ppnAmount,
+      fakturNumber: input.fakturNumber?.trim() ? input.fakturNumber.trim() : null,
       revenueJournalEntryId: revenueEntry.id,
       cogsJournalEntryId: cogsEntry.id,
       createdById: input.createdById,

@@ -372,8 +372,15 @@ model Sale {
   reference             String?
   paymentAccountId      String
   paymentAccount        Account      @relation("SalePaymentAccount", fields: [paymentAccountId], references: [id])
+  // Net goods subtotal (revenue). PPN is held separately so revenue reporting
+  // stays exclusive of tax; the customer owes totalAmount + ppnAmount.
   totalAmount           Decimal      @db.Decimal(18, 2)
   totalCOGS             Decimal      @db.Decimal(18, 2)
+  // PPN (output VAT). isPpn = this sale carries a Faktur Pajak; ppnAmount is the
+  // 11%-effective tax; fakturNumber is the NSFP (entered from Coretax).
+  isPpn                 Boolean      @default(false)
+  ppnAmount             Decimal      @default(0) @db.Decimal(18, 2)
+  fakturNumber          String?
   // Null while the sale is a PENDING salesman draft — the journals are posted
   // only when the accountant approves. Set and immutable from APPROVED onward.
   revenueJournalEntryId String?      @unique

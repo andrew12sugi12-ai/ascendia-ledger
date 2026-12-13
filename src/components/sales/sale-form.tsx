@@ -12,6 +12,7 @@ import { saleSchema, type SaleInput } from "@/lib/validation/sale";
 import { recordSaleAction } from "@/server/actions/sales.actions";
 import { updateSaleAction } from "@/server/actions/admin.actions";
 import { formatIDR } from "@/lib/currency";
+import { ppnOn } from "@/lib/company";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -83,6 +84,8 @@ export function SaleForm({
       salesmanId: "",
       paymentAccountId: "",
       reference: "",
+      isPpn: false,
+      fakturNumber: "",
       lines: [{ productId: "", quantity: 1, unitPrice: 0 }],
     },
   });
@@ -96,6 +99,9 @@ export function SaleForm({
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
   const lines = form.watch("lines");
   const total = lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
+  const isPpn = form.watch("isPpn");
+  const ppn = isPpn ? ppnOn(total) : 0;
+  const grandTotal = total + ppn;
 
   const watchedCustomerId = form.watch("customerId");
   const watchedAccountId = form.watch("paymentAccountId");
@@ -444,8 +450,66 @@ export function SaleForm({
           {dict.common.addLine}
         </Button>
 
-        <div className="flex justify-end rounded-md border p-4 text-sm font-medium">
-          {dict.common.total}: {formatIDR(total)}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="isPpn"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{dict.sales.ppnLabel}</FormLabel>
+                <Select
+                  items={{ yes: dict.sales.ppnOn, no: dict.sales.ppnOff }}
+                  value={field.value ? "yes" : "no"}
+                  onValueChange={(value) => field.onChange(value === "yes")}
+                >
+                  <FormControl>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    <SelectItem value="no">{dict.sales.ppnOff}</SelectItem>
+                    <SelectItem value="yes">{dict.sales.ppnOn}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">{dict.sales.ppnHelp}</p>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          {isPpn && (
+            <FormField
+              control={form.control}
+              name="fakturNumber"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{dict.sales.fakturNumber}</FormLabel>
+                  <FormControl>
+                    <Input placeholder={dict.common.optional} {...field} value={field.value ?? ""} />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">{dict.sales.fakturHelp}</p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
+        </div>
+
+        <div className="flex flex-col items-end gap-1 rounded-md border p-4 text-sm">
+          <div className="flex w-full max-w-xs justify-between">
+            <span className="text-muted-foreground">{dict.sales.subtotal}</span>
+            <span>{formatIDR(total)}</span>
+          </div>
+          {isPpn && (
+            <div className="flex w-full max-w-xs justify-between">
+              <span className="text-muted-foreground">{dict.sales.ppnLine}</span>
+              <span>{formatIDR(ppn)}</span>
+            </div>
+          )}
+          <div className="flex w-full max-w-xs justify-between border-t pt-1 font-semibold">
+            <span>{dict.common.total}</span>
+            <span>{formatIDR(grandTotal)}</span>
+          </div>
         </div>
 
         <div className="flex gap-2">

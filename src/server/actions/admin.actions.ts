@@ -78,6 +78,8 @@ export async function updateSaleAction(id: string, input: SaleInput) {
     salesmanId: parsed.salesmanId,
     paymentAccountId: parsed.paymentAccountId,
     reference: parsed.reference,
+    isPpn: parsed.isPpn,
+    fakturNumber: parsed.fakturNumber,
     createdById: user.id,
     lines: parsed.lines,
   });

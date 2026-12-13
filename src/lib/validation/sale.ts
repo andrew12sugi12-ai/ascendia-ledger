@@ -14,6 +14,9 @@ export const saleSchema = z.object({
   salesmanId: z.string().optional().or(z.literal("")),
   paymentAccountId: z.string().min(1, "Payment account is required"),
   reference: z.string().optional(),
+  // PPN (output VAT): charge an 11%-effective Faktur Pajak on this sale.
+  isPpn: z.boolean().optional(),
+  fakturNumber: z.string().max(60).optional(),
   lines: z.array(saleLineSchema).min(1, "At least one line is required"),
 });
 

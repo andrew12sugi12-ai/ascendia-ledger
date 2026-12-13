@@ -39,6 +39,25 @@ export const COMPANY_TAX = {
 export const PPN_EFFECTIVE_RATE = COMPANY_TAX.ppnRate * COMPANY_TAX.ppnDppFactor;
 
 /**
+ * PPN owed on a net goods amount, rounded to whole rupiah. Effectively 11% of
+ * the selling price (12% statutory × the 11/12 DPP factor). Returns 0 for a
+ * non-positive amount.
+ */
+export function ppnOn(netAmount: number): number {
+  if (!(netAmount > 0)) return 0;
+  return Math.round(netAmount * PPN_EFFECTIVE_RATE);
+}
+
+/**
+ * The faktur's "DPP Nilai Lain" — 11/12 of the selling price — shown on the tax
+ * invoice. (PPN = 12% × this = ppnOn(net).) Rounded to whole rupiah.
+ */
+export function ppnDpp(netAmount: number): number {
+  if (!(netAmount > 0)) return 0;
+  return Math.round(netAmount * COMPANY_TAX.ppnDppFactor);
+}
+
+/**
  * The GL accounts PPN flows through (seeded in prisma/seed.ts). Referenced by
  * code so the posting logic never hard-codes a magic string:
  *  - masukan  (1300, asset)     — input VAT paid on purchases, claimable

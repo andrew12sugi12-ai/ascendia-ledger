@@ -42,7 +42,7 @@ export async function getCustomerReceivable(customerId: string) {
     prisma.customer.findUnique({ where: { id: customerId }, select: { openingBalance: true } }),
     prisma.sale.aggregate({
       where: { customerId, paymentAccount: { code: AR_ACCOUNT_CODE } },
-      _sum: { totalAmount: true },
+      _sum: { totalAmount: true, ppnAmount: true },
     }),
     prisma.payment.aggregate({
       where: { customerId, type: PaymentType.CUSTOMER_RECEIPT, OR: [{ giroStatus: null }, { giroStatus: { not: "BOUNCED" } }] },
@@ -55,7 +55,8 @@ export async function getCustomerReceivable(customerId: string) {
   ]);
   return (
     Number(customer?.openingBalance ?? 0) +
-    Number(creditSales._sum.totalAmount ?? 0) -
+    Number(creditSales._sum.totalAmount ?? 0) +
+    Number(creditSales._sum.ppnAmount ?? 0) -
     Number(receipts._sum.amount ?? 0) -
     Number(returns._sum.totalAmount ?? 0)
   );
@@ -122,7 +123,7 @@ export async function listCustomerAging() {
     }),
     prisma.sale.findMany({
       where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
-      select: { customerId: true, date: true, dueDate: true, totalAmount: true },
+      select: { customerId: true, date: true, dueDate: true, totalAmount: true, ppnAmount: true },
     }),
     prisma.payment.groupBy({
       by: ["customerId"],
@@ -139,7 +140,7 @@ export async function listCustomerAging() {
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
   for (const s of sales) {
     const arr = salesByCust.get(s.customerId) ?? [];
-    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) });
+    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) + Number(s.ppnAmount) });
     salesByCust.set(s.customerId, arr);
   }
   const creditByCust = new Map<string, number>();
@@ -178,7 +179,7 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
     }),
     prisma.sale.findMany({
       where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
-      select: { customerId: true, date: true, dueDate: true, totalAmount: true },
+      select: { customerId: true, date: true, dueDate: true, totalAmount: true, ppnAmount: true },
     }),
     prisma.payment.groupBy({
       by: ["customerId"],
@@ -195,7 +196,7 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
   for (const s of sales) {
     const arr = salesByCust.get(s.customerId) ?? [];
-    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) });
+    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) + Number(s.ppnAmount) });
     salesByCust.set(s.customerId, arr);
   }
   const creditByCust = new Map<string, number>();
@@ -274,7 +275,7 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
     }),
     prisma.sale.findMany({
       where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
-      select: { customerId: true, date: true, dueDate: true, totalAmount: true },
+      select: { customerId: true, date: true, dueDate: true, totalAmount: true, ppnAmount: true },
     }),
     prisma.payment.groupBy({
       by: ["customerId"],
@@ -291,7 +292,7 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
   for (const s of sales) {
     const arr = salesByCust.get(s.customerId) ?? [];
-    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) });
+    arr.push({ due: s.dueDate ?? s.date, amount: Number(s.totalAmount) + Number(s.ppnAmount) });
     salesByCust.set(s.customerId, arr);
   }
   const creditByCust = new Map<string, number>();
@@ -424,7 +425,7 @@ export async function getCustomerLedger(customerId: string) {
     });
   }
   for (const s of sales)
-    raw.push({ date: s.date, description: "Penjualan", ref: s.reference, debit: Number(s.totalAmount), credit: 0, href: `/sales/${s.id}` });
+    raw.push({ date: s.date, description: "Penjualan", ref: s.reference, debit: Number(s.totalAmount) + Number(s.ppnAmount), credit: 0, href: `/sales/${s.id}` });
   for (const p of payments)
     raw.push({ date: p.date, description: `Pembayaran (${p.method.toLowerCase()})`, ref: p.reference ?? p.instrumentNumber, debit: 0, credit: Number(p.amount), href: null });
   for (const r of returns)
