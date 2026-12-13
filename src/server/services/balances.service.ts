@@ -10,7 +10,7 @@ export type Aging = { b0_30: number; b31_60: number; b61_90: number; b90: number
 
 // Age a set of open "debit" items (opening balance + credit invoices) after
 // applying `credits` (payments/returns) oldest-first, into standard buckets.
-function computeAging(debits: { due: Date | null; amount: number }[], credits: number): Aging {
+export function computeAging(debits: { due: Date | null; amount: number }[], credits: number): Aging {
   const now = Date.now();
   const sorted = [...debits].sort((a, b) => {
     const da = a.due ? a.due.getTime() : 0;
