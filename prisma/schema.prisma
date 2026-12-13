@@ -115,6 +115,9 @@ model Account {
   expenseCategory ExpenseCategory?
   isLongTerm      Boolean          @default(false)
   isActive        Boolean          @default(true)
+  // Free-form memo: a bank-portal URL, login hint, branch/contact, etc. Not a
+  // secret — the admin secure-notes vault is for credentials.
+  notes           String?
   createdAt       DateTime         @default(now())
 
   journalLines       JournalLine[]

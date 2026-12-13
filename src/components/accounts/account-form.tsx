@@ -33,6 +33,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -61,6 +62,7 @@ export function AccountForm({
       normalBalance: "DEBIT",
       isLongTerm: false,
       isActive: true,
+      notes: "",
     },
   });
 
@@ -244,6 +246,25 @@ export function AccountForm({
                   <SelectItem value="inactive">{dict.common.inactive}</SelectItem>
                 </SelectContent>
               </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="notes"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{dict.accounts.notes}</FormLabel>
+              <FormControl>
+                <Textarea
+                  rows={3}
+                  placeholder={dict.accounts.notesPlaceholder}
+                  {...field}
+                  value={field.value ?? ""}
+                />
+              </FormControl>
+              <p className="text-xs text-muted-foreground">{dict.accounts.notesHint}</p>
               <FormMessage />
             </FormItem>
           )}

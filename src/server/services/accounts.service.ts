@@ -57,6 +57,7 @@ export async function createAccount(input: AccountInput) {
       type: input.type,
       normalBalance: input.normalBalance,
       isActive: input.isActive,
+      notes: input.notes?.trim() ? input.notes.trim() : null,
       expenseCategory: input.type === "EXPENSE" ? (input.expenseCategory ?? "OPERATIONAL") : null,
       // Long-term only meaningful for assets & liabilities.
       isLongTerm:
@@ -74,6 +75,7 @@ export async function updateAccount(id: string, input: AccountInput) {
       type: input.type,
       normalBalance: input.normalBalance,
       isActive: input.isActive,
+      notes: input.notes?.trim() ? input.notes.trim() : null,
       expenseCategory: input.type === "EXPENSE" ? (input.expenseCategory ?? "OPERATIONAL") : null,
       // Long-term only meaningful for assets & liabilities.
       isLongTerm:

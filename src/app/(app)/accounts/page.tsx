@@ -5,6 +5,7 @@ import { deleteAccountAction } from "@/server/actions/admin.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { LinkButton } from "@/components/ui/link-button";
 import { Badge } from "@/components/ui/badge";
+import { Linkify } from "@/components/shared/linkify";
 import {
   Table,
   TableBody,
@@ -41,8 +42,16 @@ export default async function AccountsPage() {
         <TableBody>
           {accounts.map((account) => (
             <TableRow key={account.id}>
-              <TableCell className="font-mono">{account.code}</TableCell>
-              <TableCell>{account.name}</TableCell>
+              <TableCell className="font-mono align-top">{account.code}</TableCell>
+              <TableCell>
+                <div>{account.name}</div>
+                {account.notes && (
+                  <Linkify
+                    text={account.notes}
+                    className="mt-0.5 block whitespace-pre-wrap text-xs text-muted-foreground"
+                  />
+                )}
+              </TableCell>
               <TableCell>{account.type}</TableCell>
               <TableCell>{account.normalBalance}</TableCell>
               <TableCell>

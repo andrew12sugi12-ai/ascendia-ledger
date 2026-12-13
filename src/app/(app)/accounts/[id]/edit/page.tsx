@@ -26,6 +26,7 @@ export default async function EditAccountPage({
           expenseCategory: account.expenseCategory ?? undefined,
           isLongTerm: account.isLongTerm,
           isActive: account.isActive,
+          notes: account.notes ?? "",
         }}
       />
     </div>

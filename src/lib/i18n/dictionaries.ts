@@ -144,6 +144,9 @@ export const en = {
     classification: "Classification",
     current: "Current",
     longTerm: "Long-term",
+    notes: "Notes / Memo",
+    notesPlaceholder: "e.g. BCA Bisnis portal: https://ibank.klikbca.com — login: ...",
+    notesHint: "Free-form reminders for this account — a bank-portal link, branch, or contact. Links become clickable. Not for passwords (use the secure notes vault).",
   },
   journal: {
     title: "Journal Entries",
@@ -1074,6 +1077,9 @@ export const id: Dict = {
     classification: "Klasifikasi",
     current: "Lancar",
     longTerm: "Jangka Panjang",
+    notes: "Catatan / Memo",
+    notesPlaceholder: "mis. Portal BCA Bisnis: https://ibank.klikbca.com — login: ...",
+    notesHint: "Catatan bebas untuk akun ini — tautan portal bank, cabang, atau kontak. Tautan bisa diklik. Jangan untuk kata sandi (pakai brankas catatan rahasia).",
   },
   journal: {
     title: "Entri Jurnal",
