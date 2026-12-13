@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
+import { ppnOn, PPN_ACCOUNTS } from "@/lib/company";
 
 const AR_ACCOUNT_CODE = "1100";
 const INVENTORY_ACCOUNT_CODE = "1200";
@@ -113,7 +114,20 @@ export async function recordSalesReturn(input: SalesReturnInput) {
     const settledToAR = sale.paymentAccount.code === AR_ACCOUNT_CODE;
     const creditAccountId = settledToAR ? arAccount.id : sale.paymentAccountId;
 
-    // Revenue reversal: Dr Retur Penjualan / Cr AR-or-cash.
+    // If the original sale carried PPN, the return reverses the output VAT on
+    // the returned goods: Dr PPN Keluaran, and the customer's AR/refund is gross.
+    const ppnReturn = sale.isPpn ? ppnOn(totalAmount) : 0;
+    const grossReturn = totalAmount + ppnReturn;
+    let ppnAccountId: string | null = null;
+    if (ppnReturn > 0) {
+      const ppnAccount = await tx.account.findUnique({ where: { code: PPN_ACCOUNTS.keluaran } });
+      if (!ppnAccount) {
+        throw new Error(`PPN Keluaran (${PPN_ACCOUNTS.keluaran}) account is not configured`);
+      }
+      ppnAccountId = ppnAccount.id;
+    }
+
+    // Revenue reversal: Dr Retur Penjualan (+ Dr PPN Keluaran) / Cr AR-or-cash.
     const revenueEntry = await createJournalEntry(
       {
         date: input.date,
@@ -123,7 +137,8 @@ export async function recordSalesReturn(input: SalesReturnInput) {
         createdById: input.createdById,
         lines: [
           { accountId: returnsAccount.id, debit: totalAmount, credit: 0 },
-          { accountId: creditAccountId, debit: 0, credit: totalAmount },
+          ...(ppnAccountId ? [{ accountId: ppnAccountId, debit: ppnReturn, credit: 0 }] : []),
+          { accountId: creditAccountId, debit: 0, credit: grossReturn },
         ],
       },
       tx
@@ -187,6 +202,7 @@ export async function recordSalesReturn(input: SalesReturnInput) {
         customerId: sale.customerId,
         reason: input.reason,
         totalAmount: new Prisma.Decimal(totalAmount),
+        ppnAmount: new Prisma.Decimal(ppnReturn),
         totalCOGS: new Prisma.Decimal(totalCOGS),
         restock: input.restock,
         settledToAR,

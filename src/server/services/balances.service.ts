@@ -50,7 +50,7 @@ export async function getCustomerReceivable(customerId: string) {
     }),
     prisma.salesReturn.aggregate({
       where: { customerId, settledToAR: true },
-      _sum: { totalAmount: true },
+      _sum: { totalAmount: true, ppnAmount: true },
     }),
   ]);
   return (
@@ -58,7 +58,8 @@ export async function getCustomerReceivable(customerId: string) {
     Number(creditSales._sum.totalAmount ?? 0) +
     Number(creditSales._sum.ppnAmount ?? 0) -
     Number(receipts._sum.amount ?? 0) -
-    Number(returns._sum.totalAmount ?? 0)
+    Number(returns._sum.totalAmount ?? 0) -
+    Number(returns._sum.ppnAmount ?? 0)
   );
 }
 
@@ -133,7 +134,7 @@ export async function listCustomerAging() {
     prisma.salesReturn.groupBy({
       by: ["customerId"],
       where: { settledToAR: true },
-      _sum: { totalAmount: true },
+      _sum: { totalAmount: true, ppnAmount: true },
     }),
   ]);
 
@@ -146,7 +147,7 @@ export async function listCustomerAging() {
   const creditByCust = new Map<string, number>();
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
-    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0));
+    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
 
   return customers.map((c) => {
     const debits = salesByCust.get(c.id) ?? [];
@@ -189,7 +190,7 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
     prisma.salesReturn.groupBy({
       by: ["customerId"],
       where: { settledToAR: true },
-      _sum: { totalAmount: true },
+      _sum: { totalAmount: true, ppnAmount: true },
     }),
   ]);
 
@@ -202,7 +203,7 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
   const creditByCust = new Map<string, number>();
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
-    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0));
+    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
 
   const now = Date.now();
   const out: CollectionTarget[] = [];
@@ -285,7 +286,7 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
     prisma.salesReturn.groupBy({
       by: ["customerId"],
       where: { settledToAR: true },
-      _sum: { totalAmount: true },
+      _sum: { totalAmount: true, ppnAmount: true },
     }),
   ]);
 
@@ -298,7 +299,7 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
   const creditByCust = new Map<string, number>();
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
-    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0));
+    creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
 
   const now = Date.now();
   return customers.map((c) => {
@@ -429,7 +430,7 @@ export async function getCustomerLedger(customerId: string) {
   for (const p of payments)
     raw.push({ date: p.date, description: `Pembayaran (${p.method.toLowerCase()})`, ref: p.reference ?? p.instrumentNumber, debit: 0, credit: Number(p.amount), href: null });
   for (const r of returns)
-    raw.push({ date: r.date, description: "Retur / Nota Kredit", ref: r.number, debit: 0, credit: Number(r.totalAmount), href: `/returns/${r.id}` });
+    raw.push({ date: r.date, description: "Retur / Nota Kredit", ref: r.number, debit: 0, credit: Number(r.totalAmount) + Number(r.ppnAmount), href: `/returns/${r.id}` });
 
   raw.sort((a, b) => a.date.getTime() - b.date.getTime());
   let balance = 0;

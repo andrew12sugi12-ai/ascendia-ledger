@@ -3,6 +3,7 @@ import { Prisma, JournalSourceType, SaleStatus } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import { InsufficientStockError } from "@/server/errors";
 import { logAudit } from "@/server/services/audit.service";
+import { ppnOn, PPN_ACCOUNTS } from "@/lib/company";
 
 const INVENTORY_ACCOUNT_CODE = "1200";
 const SALES_REVENUE_ACCOUNT_CODE = "4000";
@@ -16,6 +17,8 @@ export type DraftOrderInput = {
   salesmanId?: string | null;
   reference?: string | null;
   createdById: string;
+  // Toko wants a Faktur Pajak: carry 11% output VAT (posted at approval).
+  isPpn?: boolean;
   lines: { productId: string; quantity: number; unitPrice: number }[];
 };
 
@@ -92,6 +95,8 @@ export async function createDraftOrder(input: DraftOrderInput) {
     }
 
     const totalAmount = saleLines.reduce((s, l) => s.plus(l.lineTotal), new Prisma.Decimal(0));
+    const isPpn = !!input.isPpn;
+    const ppnAmount = new Prisma.Decimal(isPpn ? ppnOn(totalAmount.toNumber()) : 0);
 
     const sale = await tx.sale.create({
       data: {
@@ -102,6 +107,8 @@ export async function createDraftOrder(input: DraftOrderInput) {
         paymentAccountId: ar.id,
         totalAmount,
         totalCOGS: new Prisma.Decimal(0),
+        isPpn,
+        ppnAmount,
         status: SaleStatus.PENDING,
         createdById: input.createdById,
         lines: { create: saleLines },
@@ -188,16 +195,32 @@ export async function approveOrder(saleId: string, approverId: string) {
       });
     }
 
+    // Output VAT, if this order carries a Faktur Pajak. AR owes goods + PPN;
+    // revenue stays net; PPN sits in its own liability account.
+    const ppnAmount = new Prisma.Decimal(sale.ppnAmount);
+    const grossAmount = sale.totalAmount.plus(ppnAmount);
+    let ppnAccountId: string | null = null;
+    if (sale.isPpn && ppnAmount.greaterThan(0)) {
+      const ppnAccount = await tx.account.findUnique({ where: { code: PPN_ACCOUNTS.keluaran } });
+      if (!ppnAccount) {
+        throw new Error(`PPN Keluaran (${PPN_ACCOUNTS.keluaran}) account is not configured`);
+      }
+      ppnAccountId = ppnAccount.id;
+    }
+
     const revenueEntry = await createJournalEntry(
       {
         date: new Date(),
         reference: sale.reference,
-        memo: "Sale to customer (approved order)",
+        memo: sale.isPpn ? "Sale to customer (approved order, incl. PPN)" : "Sale to customer (approved order)",
         sourceType: JournalSourceType.SALE_REVENUE,
         createdById: approverId,
         lines: [
-          { accountId: sale.paymentAccountId, debit: sale.totalAmount.toNumber(), credit: 0 },
+          { accountId: sale.paymentAccountId, debit: grossAmount.toNumber(), credit: 0 },
           { accountId: revenueAccount.id, debit: 0, credit: sale.totalAmount.toNumber() },
+          ...(ppnAccountId
+            ? [{ accountId: ppnAccountId, debit: 0, credit: ppnAmount.toNumber() }]
+            : []),
         ],
       },
       tx

@@ -23,6 +23,7 @@ const draftOrderSchema = z.object({
   customerId: z.string().min(1, "Choose a customer"),
   salesmanId: z.string().optional().nullable(),
   reference: z.string().max(120).optional().nullable(),
+  isPpn: z.boolean().optional(),
   lines: z
     .array(
       z.object({

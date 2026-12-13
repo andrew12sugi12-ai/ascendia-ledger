@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { createDraftOrderAction } from "@/server/actions/orders.actions";
 import { formatIDR } from "@/lib/currency";
+import { ppnOn } from "@/lib/company";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,6 +49,7 @@ export function SalesmanOrderForm({
   const [customerId, setCustomerId] = useState("");
   const [salesmanId, setSalesmanId] = useState("");
   const [reference, setReference] = useState("");
+  const [isPpn, setIsPpn] = useState(false);
   const [lines, setLines] = useState<Line[]>([{ productId: "", quantity: 1, unitPrice: 0 }]);
   const [busy, setBusy] = useState(false);
 
@@ -60,6 +62,8 @@ export function SalesmanOrderForm({
   };
 
   const total = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
+  const ppn = isPpn ? ppnOn(total) : 0;
+  const grandTotal = total + ppn;
 
   function setLine(i: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -87,6 +91,7 @@ export function SalesmanOrderForm({
         customerId,
         salesmanId: salesmanId || null,
         reference: reference || null,
+        isPpn,
         lines: lines.map((l) => ({
           productId: l.productId,
           quantity: Number(l.quantity),
@@ -101,6 +106,7 @@ export function SalesmanOrderForm({
       setCustomerId("");
       setSalesmanId("");
       setReference("");
+      setIsPpn(false);
       setLines([{ productId: "", quantity: 1, unitPrice: 0 }]);
       router.refresh();
     } catch {
@@ -151,6 +157,22 @@ export function SalesmanOrderForm({
         <div className="space-y-1.5">
           <Label>{t.reference}</Label>
           <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder={t.optional} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>{dict.sales.ppnLabel}</Label>
+          <Select
+            items={{ yes: dict.sales.ppnOn, no: dict.sales.ppnOff }}
+            value={isPpn ? "yes" : "no"}
+            onValueChange={(v) => setIsPpn(v === "yes")}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="no">{dict.sales.ppnOff}</SelectItem>
+              <SelectItem value="yes">{dict.sales.ppnOn}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -212,7 +234,9 @@ export function SalesmanOrderForm({
 
       <div className="flex items-center justify-between border-t pt-4">
         <span className="text-sm font-medium">
-          {t.total}: {formatIDR(total)}
+          {isPpn
+            ? `${t.total}: ${formatIDR(grandTotal)} (${dict.sales.subtotal} ${formatIDR(total)} + ${dict.sales.ppnLine} ${formatIDR(ppn)})`
+            : `${t.total}: ${formatIDR(total)}`}
         </span>
         <Button type="button" disabled={!canSubmit} onClick={onSubmit}>
           {busy ? dict.common.saving : t.submitOrder}

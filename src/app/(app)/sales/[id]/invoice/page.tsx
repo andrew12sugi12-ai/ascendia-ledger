@@ -3,6 +3,7 @@ import { getDict } from "@/lib/i18n/server";
 import { getSale } from "@/server/services/sales.service";
 import { formatIDR } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
+import { COMPANY_TAX, ppnDpp, formatNpwp } from "@/lib/company";
 import { PrintButton } from "@/components/reports/print-button";
 import { Letterhead } from "@/components/layout/letterhead";
 import {
@@ -26,6 +27,8 @@ export default async function SaleInvoicePage({
   if (!sale) notFound();
 
   const total = Number(sale.totalAmount);
+  const ppn = Number(sale.ppnAmount);
+  const grossTotal = total + ppn;
   const fmtDate = (d: Date | null) =>
     d ? d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—";
 
@@ -45,10 +48,21 @@ export default async function SaleInvoicePage({
 
       <div className="flex items-start justify-between border-y py-3">
         <div>
-          <p className="text-lg font-semibold">{dict.reports.invoiceTitle}</p>
+          <p className="text-lg font-semibold">
+            {dict.reports.invoiceTitle}
+            {sale.isPpn && <span className="ml-2 text-sm font-normal">({dict.sales.ppnLabel})</span>}
+          </p>
           <p className="text-sm">
             {dict.reports.invoiceNo}: {sale.reference || sale.id.slice(0, 8).toUpperCase()}
           </p>
+          {sale.isPpn && sale.fakturNumber && (
+            <p className="text-sm">
+              {dict.sales.fakturNumber}: {sale.fakturNumber}
+            </p>
+          )}
+          {sale.isPpn && COMPANY_TAX.npwp && (
+            <p className="text-sm">NPWP: {formatNpwp(COMPANY_TAX.npwp)}</p>
+          )}
         </div>
         <div className="text-right text-sm">
           <p>
@@ -67,6 +81,7 @@ export default async function SaleInvoicePage({
         <p className="font-medium">{sale.customer.name}</p>
         {sale.customer.address && <p>{sale.customer.address}</p>}
         {sale.customer.phone && <p>{sale.customer.phone}</p>}
+        {sale.isPpn && sale.customer.npwp && <p>NPWP: {formatNpwp(sale.customer.npwp)}</p>}
       </div>
 
       <Table className="border [&_td]:border [&_th]:border">
@@ -91,18 +106,49 @@ export default async function SaleInvoicePage({
           ))}
         </TableBody>
         <TableFooter>
-          <TableRow>
-            <TableCell colSpan={4} className="text-right font-medium">
-              {dict.common.total}
-            </TableCell>
-            <TableCell className="text-right font-semibold">{formatIDR(total)}</TableCell>
-          </TableRow>
+          {sale.isPpn ? (
+            <>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right">
+                  {dict.sales.subtotal}
+                </TableCell>
+                <TableCell className="text-right">{formatIDR(total)}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right text-muted-foreground">
+                  {dict.reports.dpp} (11/12)
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground">
+                  {formatIDR(ppnDpp(total))}
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right">
+                  {dict.sales.ppnLine}
+                </TableCell>
+                <TableCell className="text-right">{formatIDR(ppn)}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right font-medium">
+                  {dict.common.total}
+                </TableCell>
+                <TableCell className="text-right font-semibold">{formatIDR(grossTotal)}</TableCell>
+              </TableRow>
+            </>
+          ) : (
+            <TableRow>
+              <TableCell colSpan={4} className="text-right font-medium">
+                {dict.common.total}
+              </TableCell>
+              <TableCell className="text-right font-semibold">{formatIDR(total)}</TableCell>
+            </TableRow>
+          )}
         </TableFooter>
       </Table>
 
       <div className="rounded-md border bg-muted/30 p-3 text-sm">
         <span className="text-muted-foreground">{dict.reports.terbilang}: </span>
-        <span className="font-medium italic">{terbilangRupiah(total)}</span>
+        <span className="font-medium italic">{terbilangRupiah(grossTotal)}</span>
       </div>
 
       <p className="text-xs text-muted-foreground">{dict.reports.companyBankNote}</p>

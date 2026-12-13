@@ -72,11 +72,29 @@ export default async function ReturnDetailPage({
           ))}
         </TableBody>
         <TableFooter>
+          {Number(ret.ppnAmount) > 0 && (
+            <>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right">
+                  {dict.sales.subtotal}
+                </TableCell>
+                <TableCell className="text-right">{formatIDR(ret.totalAmount)}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right">
+                  {dict.sales.ppnLine}
+                </TableCell>
+                <TableCell className="text-right">{formatIDR(ret.ppnAmount)}</TableCell>
+              </TableRow>
+            </>
+          )}
           <TableRow>
             <TableCell colSpan={4} className="text-right font-medium">
               {dict.common.total}
             </TableCell>
-            <TableCell className="text-right font-semibold">{formatIDR(ret.totalAmount)}</TableCell>
+            <TableCell className="text-right font-semibold">
+              {formatIDR(Number(ret.totalAmount) + Number(ret.ppnAmount))}
+            </TableCell>
           </TableRow>
         </TableFooter>
       </Table>

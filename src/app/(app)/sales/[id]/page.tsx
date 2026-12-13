@@ -66,6 +66,12 @@ export default async function SaleDetailPage({
           {dict.contacts.dueDate}: {sale.dueDate.toLocaleDateString("id-ID")}
         </p>
       )}
+      {sale.isPpn && (
+        <p className="text-sm text-muted-foreground">
+          {dict.sales.ppnLabel}: {dict.sales.ppnOn}
+          {sale.fakturNumber ? ` · ${dict.sales.fakturNumber}: ${sale.fakturNumber}` : ""}
+        </p>
+      )}
 
       <Table>
         <TableHeader>
@@ -98,6 +104,23 @@ export default async function SaleDetailPage({
           </TableRow>
         </TableFooter>
       </Table>
+
+      {sale.isPpn && (
+        <div className="flex flex-col items-end gap-1 text-sm">
+          <div className="flex w-full max-w-xs justify-between">
+            <span className="text-muted-foreground">{dict.sales.subtotal}</span>
+            <span>{formatIDR(sale.totalAmount)}</span>
+          </div>
+          <div className="flex w-full max-w-xs justify-between">
+            <span className="text-muted-foreground">{dict.sales.ppnLine}</span>
+            <span>{formatIDR(sale.ppnAmount)}</span>
+          </div>
+          <div className="flex w-full max-w-xs justify-between border-t pt-1 font-semibold">
+            <span>{dict.common.total}</span>
+            <span>{formatIDR(Number(sale.totalAmount) + Number(sale.ppnAmount))}</span>
+          </div>
+        </div>
+      )}
 
       <p className="text-sm">
         {dict.sales.receivedVia} {sale.paymentAccount.code} — {sale.paymentAccount.name}

@@ -469,7 +469,9 @@ model SalesReturn {
   customerId    String
   customer      Customer @relation(fields: [customerId], references: [id])
   reason        String?
-  totalAmount   Decimal  @db.Decimal(18, 2) // revenue reduced
+  totalAmount   Decimal  @db.Decimal(18, 2) // revenue reduced (net goods)
+  // Output VAT reversed on this return (0 unless the original sale had PPN).
+  ppnAmount     Decimal  @default(0) @db.Decimal(18, 2)
   totalCOGS     Decimal  @db.Decimal(18, 2) // inventory restored
   restock       Boolean  @default(true)     // false = scrap to damaged goods
   // true when the original sale was on credit, so the return reduces AR.
