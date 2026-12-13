@@ -153,47 +153,40 @@ export function LandedCostForm({
 
   return (
     <div className="space-y-6">
-      <p className="max-w-2xl text-sm text-muted-foreground">{t.help}</p>
-
       <div className="grid items-start gap-6 lg:grid-cols-5">
         {/* Inputs */}
         <div className="space-y-6 lg:col-span-3">
           <Card>
             <CardHeader>
               <CardTitle>{t.chargesTitle}</CardTitle>
-              <CardDescription>{t.chargesDesc}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>{t.freight}</Label>
                 <CurrencyInput value={freight} onValueChange={(v) => setFreight(v ?? 0)} />
-                <p className="text-xs text-muted-foreground">{t.freightHint}</p>
               </div>
               <div className="space-y-1.5">
                 <Label>{t.insurance}</Label>
                 <CurrencyInput value={insurance} onValueChange={(v) => setInsurance(v ?? 0)} />
-                <p className="text-xs text-muted-foreground">{t.insuranceHint}</p>
               </div>
               <div className="space-y-1.5">
                 <Label>{t.beaMasuk}</Label>
                 <CurrencyInput value={beaMasuk} onValueChange={(v) => setBeaMasuk(v ?? 0)} />
-                <p className="text-xs text-muted-foreground">{t.beaMasukHint}</p>
               </div>
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>{t.ppnImpor}</Label>
-                  {suggestedPpn > 0 && (
-                    <button
-                      type="button"
-                      className="shrink-0 text-xs font-medium text-primary hover:underline"
-                      onClick={() => setPpnImpor(suggestedPpn)}
-                    >
-                      {t.ppnImporApply}: {formatIDR(suggestedPpn)}
-                    </button>
-                  )}
-                </div>
+                <Label>{t.ppnImpor}</Label>
                 <CurrencyInput value={ppnImpor} onValueChange={(v) => setPpnImpor(v ?? 0)} />
-                <p className="text-xs text-muted-foreground">{t.ppnImporHint}</p>
+                {suggestedPpn > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-full"
+                    onClick={() => setPpnImpor(suggestedPpn)}
+                  >
+                    {t.ppnImporApply} · {formatIDR(suggestedPpn)}
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -201,7 +194,6 @@ export function LandedCostForm({
           <Card>
             <CardHeader>
               <CardTitle>{t.paymentTitle}</CardTitle>
-              <CardDescription>{t.paymentDesc}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-5 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
@@ -239,7 +231,6 @@ export function LandedCostForm({
         <Card className="lg:sticky lg:top-6 lg:col-span-2">
           <CardHeader>
             <CardTitle>{t.stackTitle}</CardTitle>
-            <CardDescription>{t.stackDesc}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             <Row label={t.goodsFob} value={goodsFob} muted />
