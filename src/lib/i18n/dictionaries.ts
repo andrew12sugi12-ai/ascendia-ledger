@@ -129,6 +129,8 @@ export const en = {
     dueToday: "due today",
     noUpcoming: "Nothing due soon.",
     noPendingGiros: "No pending giros.",
+    loanInstallmentsDue: "Loan payments due",
+    noLoanDue: "No loan payments due soon.",
   },
   accounts: {
     title: "Chart of Accounts",
@@ -1214,6 +1216,8 @@ export const id: Dict = {
     dueToday: "jatuh tempo hari ini",
     noUpcoming: "Tidak ada yang jatuh tempo.",
     noPendingGiros: "Tidak ada giro tertunda.",
+    loanInstallmentsDue: "Angsuran pinjaman jatuh tempo",
+    noLoanDue: "Tidak ada angsuran yang segera jatuh tempo.",
   },
   accounts: {
     title: "Bagan Akun",

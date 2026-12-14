@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { GiroStatus, PaymentType } from "@/generated/prisma";
+import { GiroStatus, PaymentType, LoanInstallmentStatus, LoanStatus } from "@/generated/prisma";
 
 // Monthly sales revenue for the last `months` months (including empty months).
 export async function getMonthlyRevenue(months = 12) {
@@ -78,6 +78,36 @@ export async function getPendingGiroList(limit = 8) {
       customer: p.customer?.name ?? "—",
       number: p.instrumentNumber ?? "—",
       amount: Number(p.amount),
+      dueDate: due,
+      days,
+    };
+  });
+}
+
+// Loan installments (jatuh tempo) due soon or overdue on active loans.
+export async function getUpcomingLoanInstallments(withinDays = 30, limit = 8) {
+  const now = new Date();
+  const horizon = new Date();
+  horizon.setDate(horizon.getDate() + withinDays);
+  const installments = await prisma.loanInstallment.findMany({
+    where: {
+      status: { not: LoanInstallmentStatus.PAID },
+      dueDate: { lte: horizon },
+      loan: { status: LoanStatus.ACTIVE },
+    },
+    orderBy: { dueDate: "asc" },
+    take: limit,
+    include: { loan: { select: { id: true, lenderName: true } } },
+  });
+  return installments.map((i) => {
+    const due = i.dueDate;
+    const days = Math.round((due.getTime() - now.getTime()) / 86_400_000);
+    return {
+      id: i.id,
+      loanId: i.loan.id,
+      lender: i.loan.lenderName,
+      sequence: i.sequence,
+      amount: Number(i.totalDue),
       dueDate: due,
       days,
     };
