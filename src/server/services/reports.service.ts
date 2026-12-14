@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { AccountType } from "@/generated/prisma";
-import { PPN_ACCOUNTS } from "@/lib/company";
+import { PPN_ACCOUNTS, PPN_EFFECTIVE_RATE } from "@/lib/company";
 
 export type TrialBalanceRow = {
   accountId: string;
@@ -175,6 +175,83 @@ export async function getPpnReport(startDate: Date, endDate: Date) {
     inputCredit,
     hasReturns: outputDebit > 0 || inputCredit > 0,
   };
+}
+
+export type FakturRow = {
+  date: Date;
+  faktur: string | null;
+  party: string;
+  npwp: string | null;
+  dpp: number;
+  ppn: number;
+  isReversal: boolean;
+};
+
+/**
+ * Daftar Pajak Keluaran — the output-faktur list for the period: every PPN
+ * sale (DPP = net goods, PPN = ppnAmount) plus PPN sales returns as negative
+ * reversals, so the list reconciles to the net output in getPpnReport.
+ */
+export async function getPpnOutputDetail(startDate: Date, endDate: Date): Promise<FakturRow[]> {
+  const [sales, returns] = await Promise.all([
+    prisma.sale.findMany({
+      where: { isPpn: true, ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
+      include: { customer: { select: { name: true, npwp: true } } },
+      orderBy: { date: "asc" },
+    }),
+    prisma.salesReturn.findMany({
+      where: { ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
+      include: { customer: { select: { name: true, npwp: true } } },
+      orderBy: { date: "asc" },
+    }),
+  ]);
+
+  const rows: FakturRow[] = sales.map((s) => ({
+    date: s.date,
+    faktur: s.fakturNumber,
+    party: s.customer.name,
+    npwp: s.customer.npwp,
+    dpp: Number(s.totalAmount),
+    ppn: Number(s.ppnAmount),
+    isReversal: false,
+  }));
+  for (const r of returns) {
+    rows.push({
+      date: r.date,
+      faktur: r.number,
+      party: r.customer.name,
+      npwp: r.customer.npwp,
+      dpp: -Number(r.totalAmount),
+      ppn: -Number(r.ppnAmount),
+      isReversal: true,
+    });
+  }
+  return rows.sort((a, b) => a.date.getTime() - b.date.getTime());
+}
+
+/**
+ * Daftar Pajak Masukan — the input-faktur list for the period: each import
+ * with PPN Impor (DPP = Nilai Impor, recovered from the VAT at the effective
+ * rate; the PIB number is the crediting document).
+ */
+export async function getPpnInputDetail(startDate: Date, endDate: Date): Promise<FakturRow[]> {
+  const lcs = await prisma.landedCost.findMany({
+    where: { ppnImpor: { gt: 0 }, date: { gte: startDate, lte: endDate } },
+    include: { purchase: { include: { supplier: { select: { name: true, npwp: true } } } } },
+    orderBy: { date: "asc" },
+  });
+  return lcs.map((lc) => {
+    const ppn = Number(lc.ppnImpor);
+    return {
+      date: lc.date,
+      faktur: lc.reference, // PIB / SSPCP number
+      party: lc.purchase.supplier.name,
+      npwp: lc.purchase.supplier.npwp,
+      dpp: Math.round(ppn / PPN_EFFECTIVE_RATE), // Nilai Impor ≈ PPN / 11%
+      ppn,
+      isReversal: false,
+    };
+  });
 }
 
 const AR_ACCOUNT_CODE = "1100";

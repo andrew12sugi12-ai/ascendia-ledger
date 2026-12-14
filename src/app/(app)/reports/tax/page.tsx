@@ -1,10 +1,26 @@
 import Link from "next/link";
-import { getPpnReport } from "@/server/services/reports.service";
+import {
+  getPpnReport,
+  getPpnOutputDetail,
+  getPpnInputDetail,
+  type FakturRow,
+} from "@/server/services/reports.service";
 import { getDict } from "@/lib/i18n/server";
 import { formatIDR } from "@/lib/currency";
 import { DateFilter } from "@/components/reports/date-filter";
 import { PrintButton } from "@/components/reports/print-button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { reportToday, reportFirstOfMonth } from "@/lib/report-dates";
+
+type ReportsDict = Awaited<ReturnType<typeof getDict>>["reports"];
 
 const todayISO = reportToday;
 const firstOfMonthISO = reportFirstOfMonth;
@@ -66,10 +82,14 @@ export default async function TaxReportPage({
   );
 }
 
-async function MasaPpn({ t, start, end }: { t: Awaited<ReturnType<typeof getDict>>["reports"]; start: string; end: string }) {
+async function MasaPpn({ t, start, end }: { t: ReportsDict; start: string; end: string }) {
   const startDate = new Date(`${start}T00:00:00`);
   const endDate = new Date(`${end}T23:59:59`);
-  const r = await getPpnReport(startDate, endDate);
+  const [r, outputRows, inputRows] = await Promise.all([
+    getPpnReport(startDate, endDate),
+    getPpnOutputDetail(startDate, endDate),
+    getPpnInputDetail(startDate, endDate),
+  ]);
 
   const payable = r.netPayable > 0.005;
   const refund = r.netPayable < -0.005;
@@ -81,6 +101,7 @@ async function MasaPpn({ t, start, end }: { t: Awaited<ReturnType<typeof getDict
       : "text-muted-foreground";
 
   return (
+    <div className="space-y-6">
     <div className="mx-auto max-w-2xl rounded-xl border bg-card p-6">
       <div className="mb-4 border-b pb-3 text-center">
         <p className="text-base font-semibold">{t.companyName}</p>
@@ -134,6 +155,68 @@ async function MasaPpn({ t, start, end }: { t: Awaited<ReturnType<typeof getDict
       </table>
 
       <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">{t.ppnNote}</p>
+    </div>
+
+    <FakturList t={t} title={t.ppnOutputList} rows={outputRows} />
+    <FakturList t={t} title={t.ppnInputList} rows={inputRows} />
+    </div>
+  );
+}
+
+function FakturList({ t, title, rows }: { t: ReportsDict; title: string; rows: FakturRow[] }) {
+  const totalDpp = rows.reduce((s, r) => s + r.dpp, 0);
+  const totalPpn = rows.reduce((s, r) => s + r.ppn, 0);
+  return (
+    <div className="space-y-2">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <div className="overflow-x-auto rounded-lg border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t.ppnFakturDate}</TableHead>
+              <TableHead>{t.ppnFakturNo}</TableHead>
+              <TableHead>{t.ppnFakturParty}</TableHead>
+              <TableHead>{t.ppnFakturNpwp}</TableHead>
+              <TableHead className="text-right">{t.ppnFakturDpp}</TableHead>
+              <TableHead className="text-right">{t.ppnFakturPpn}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                  {t.ppnNoFaktur}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((r, i) => (
+                <TableRow key={i} className={r.isReversal ? "text-muted-foreground" : ""}>
+                  <TableCell className="whitespace-nowrap">{r.date.toLocaleDateString("id-ID")}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs">
+                    {r.faktur || <span className="text-muted-foreground">—</span>}
+                  </TableCell>
+                  <TableCell>
+                    {r.party}
+                    {r.isReversal ? ` (${t.ppnReturnTag})` : ""}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs">{r.npwp || "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatIDR(r.dpp)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatIDR(r.ppn)}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+          {rows.length > 0 && (
+            <TableFooter>
+              <TableRow>
+                <TableCell colSpan={4} className="text-right font-medium">{t.ppnFakturTotal}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalDpp)}</TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalPpn)}</TableCell>
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </div>
     </div>
   );
 }
