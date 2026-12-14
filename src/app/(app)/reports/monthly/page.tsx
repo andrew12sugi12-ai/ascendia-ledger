@@ -42,7 +42,7 @@ export default async function MonthlyReportsPage() {
       icon: BarChart3,
     },
     {
-      label: dict.reports.ppnTitle,
+      label: dict.reports.monthlyTaxReport,
       href: `/reports/tax?view=masa&start=${m.start}&end=${m.end}`,
       icon: Receipt,
     },

@@ -32,6 +32,7 @@ import {
   Boxes,
   ClipboardCheck,
   MessageCircle,
+  Landmark,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
@@ -120,6 +121,10 @@ export function useNavSections({
         { href: "/expenses", label: t.expenses, icon: Wallet },
         { href: "/payments", label: t.payments, icon: Banknote },
       ],
+    },
+    {
+      label: t.liabilities,
+      links: [{ href: "/liabilities/loans", label: t.loans, icon: Landmark }],
     },
     {
       label: t.contacts,
