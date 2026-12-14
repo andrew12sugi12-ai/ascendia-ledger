@@ -203,6 +203,23 @@ export async function recordLandedCost(input: LandedCostInput) {
       tx
     );
 
+    // Store the entry against the purchase so it shows on the purchase detail.
+    await tx.landedCost.create({
+      data: {
+        purchaseId: purchase.id,
+        date: input.date,
+        reference: input.reference ?? null,
+        freight: new Prisma.Decimal(freight),
+        insurance: new Prisma.Decimal(insurance),
+        beaMasuk: new Prisma.Decimal(beaMasuk),
+        ppnImpor: new Prisma.Decimal(ppnImpor),
+        toInventory: new Prisma.Decimal(totalToInventory),
+        toCOGS: new Prisma.Decimal(totalToCOGS),
+        journalEntryId: journalEntry.id,
+        createdById: input.createdById,
+      },
+    });
+
     return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total, freight, insurance, beaMasuk, ppnImpor };
   });
 }

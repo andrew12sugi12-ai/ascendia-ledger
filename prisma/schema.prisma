@@ -145,6 +145,7 @@ model JournalEntry {
   payment        Payment?          @relation("PaymentJournal")
   returnRevenue  SalesReturn?      @relation("ReturnRevenueJournal")
   returnCOGS     SalesReturn?      @relation("ReturnCOGSJournal")
+  landedCost     LandedCost?       @relation("LandedCostJournal")
 
   @@index([date])
 }
@@ -336,9 +337,33 @@ model Purchase {
   receiptDiscrepancy Boolean @default(false)
 
   lines PurchaseLine[]
+  landedCosts LandedCost[]
 
   @@index([supplierId])
   @@index([date])
+}
+
+// An import-cost entry (PIB) recorded against a purchase: the FOB->CIF->Nilai
+// Impor stack plus PPN Impor. freight/insurance/beaMasuk are allocated into
+// product cost (toInventory) and COGS (toCOGS); ppnImpor is claimable input VAT.
+model LandedCost {
+  id             String   @id @default(cuid())
+  purchaseId     String
+  purchase       Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  date           DateTime
+  reference      String?
+  freight        Decimal  @default(0) @db.Decimal(18, 2)
+  insurance      Decimal  @default(0) @db.Decimal(18, 2)
+  beaMasuk       Decimal  @default(0) @db.Decimal(18, 2)
+  ppnImpor       Decimal  @default(0) @db.Decimal(18, 2)
+  toInventory    Decimal  @default(0) @db.Decimal(18, 2)
+  toCOGS         Decimal  @default(0) @db.Decimal(18, 2)
+  journalEntryId String       @unique
+  journalEntry   JournalEntry @relation("LandedCostJournal", fields: [journalEntryId], references: [id])
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  @@index([purchaseId])
 }
 
 model PurchaseLine {

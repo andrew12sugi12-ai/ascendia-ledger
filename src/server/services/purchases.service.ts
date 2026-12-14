@@ -164,6 +164,7 @@ export async function getPurchase(id: string) {
       paymentAccount: true,
       journalEntry: { include: { lines: { include: { account: true } } } },
       lines: { include: { product: true } },
+      landedCosts: { orderBy: { createdAt: "asc" } },
     },
   });
 }

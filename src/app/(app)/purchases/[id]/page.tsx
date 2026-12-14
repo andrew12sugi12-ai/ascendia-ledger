@@ -88,6 +88,43 @@ export default async function PurchaseDetailPage({
         </TableFooter>
       </Table>
 
+      {purchase.landedCosts.length > 0 && (
+        <div className="space-y-2">
+          <h2 className="text-sm font-medium">{dict.landedCost.appliedTitle}</h2>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{dict.common.date}</TableHead>
+                  <TableHead className="text-right">{dict.landedCost.colFreight}</TableHead>
+                  <TableHead className="text-right">{dict.landedCost.colInsurance}</TableHead>
+                  <TableHead className="text-right">{dict.landedCost.colBea}</TableHead>
+                  <TableHead className="text-right">{dict.landedCost.colPpn}</TableHead>
+                  <TableHead className="text-right">{dict.landedCost.colToInventory}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {purchase.landedCosts.map((lc) => (
+                  <TableRow key={lc.id}>
+                    <TableCell>
+                      <Link href={`/journal-entries/${lc.journalEntryId}`} className="underline">
+                        {lc.date.toLocaleDateString("id-ID")}
+                      </Link>
+                      {lc.reference ? <span className="text-muted-foreground"> · {lc.reference}</span> : null}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(lc.freight)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(lc.insurance)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(lc.beaMasuk)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(lc.ppnImpor)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{formatIDR(lc.toInventory)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
+
       <p className="text-sm">
         {dict.purchases.paidVia} {purchase.paymentAccount.code} — {purchase.paymentAccount.name}
       </p>
