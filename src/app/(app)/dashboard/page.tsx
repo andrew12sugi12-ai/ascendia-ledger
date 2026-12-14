@@ -9,11 +9,12 @@ import {
   getPendingGiroList,
   getUpcomingLoanInstallments,
 } from "@/server/services/dashboard.service";
+import { getDueDepreciation } from "@/server/services/fixed-assets.service";
 import { RevenueBarChart } from "@/components/dashboard/revenue-bar-chart";
 import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { getDict } from "@/lib/i18n/server";
-import { Wallet, ArrowDownLeft, ArrowUpRight, Boxes, TrendingUp, CalendarClock, FileCheck, Landmark, type LucideIcon } from "lucide-react";
+import { Wallet, ArrowDownLeft, ArrowUpRight, Boxes, TrendingUp, CalendarClock, FileCheck, Landmark, Building2, type LucideIcon } from "lucide-react";
 
 function DuePill({ days, dict }: { days: number | null; dict: Record<string, string> }) {
   if (days === null) return <span className="text-xs text-muted-foreground">—</span>;
@@ -92,6 +93,7 @@ export default async function DashboardPage() {
     upcomingInvoices,
     pendingGiros,
     upcomingLoans,
+    dueDepreciation,
   ] = await Promise.all([
     getAccountTotal("1100"),
     getAccountTotal("2000"),
@@ -101,6 +103,7 @@ export default async function DashboardPage() {
     getUpcomingInvoices(30, 7),
     getPendingGiroList(7),
     getUpcomingLoanInstallments(30, 7),
+    getDueDepreciation(7),
   ]);
 
   const latestEntries = recentEntries.slice(0, 5);
@@ -144,7 +147,7 @@ export default async function DashboardPage() {
         <RevenueBarChart data={monthlyRevenue} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-4">
         <div className="space-y-3 rounded-xl border bg-card p-4">
           <div className="flex items-center gap-2">
             <CalendarClock className="size-4 text-muted-foreground" />
@@ -209,6 +212,31 @@ export default async function DashboardPage() {
                   <DuePill days={l.days} dict={t as unknown as Record<string, string>} />
                 </div>
                 <span className="font-medium">{formatIDR(l.amount)}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-xl border bg-card p-4">
+          <div className="flex items-center gap-2">
+            <Building2 className="size-4 text-muted-foreground" />
+            <h2 className="text-base font-medium">{dict.assets.depreciationDue}</h2>
+          </div>
+          <div className="-mx-4 border-t">
+            {dueDepreciation.length === 0 && (
+              <p className="p-4 text-sm text-muted-foreground">{dict.assets.noDepreciationDue}</p>
+            )}
+            {dueDepreciation.map((d) => (
+              <Link
+                key={d.id}
+                href={`/assets/${d.assetId}`}
+                className="flex items-center justify-between border-b px-4 py-2.5 text-sm last:border-b-0 hover:bg-muted/50"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="max-w-32 truncate">{d.assetName}</span>
+                  <span className="font-mono text-xs text-muted-foreground">#{d.sequence}</span>
+                </div>
+                <span className="font-medium">{formatIDR(d.amount)}</span>
               </Link>
             ))}
           </div>

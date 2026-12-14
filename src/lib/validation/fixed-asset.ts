@@ -1,0 +1,35 @@
+import { z } from "zod";
+
+export const fixedAssetSchema = z
+  .object({
+    name: z.string().min(1, "Name is required"),
+    category: z.string().optional(),
+    reference: z.string().optional(),
+    acquisitionDate: z.date(),
+    acquisitionCost: z.number().positive("Cost must be greater than zero"),
+    salvageValue: z.number().nonnegative("Salvage cannot be negative"),
+    usefulLifeMonths: z.number().int().positive("Useful life must be at least one month"),
+    method: z.enum(["STRAIGHT_LINE", "DECLINING_BALANCE"]),
+    assetAccountId: z.string().min(1, "Choose the asset account"),
+    accumulatedAccountId: z.string().min(1, "Choose the accumulated depreciation account"),
+    expenseAccountId: z.string().min(1, "Choose the depreciation expense account"),
+    postAcquisition: z.boolean(),
+    fundingAccountId: z.string().nullable().optional(),
+    notes: z.string().optional(),
+  })
+  .refine((v) => v.salvageValue <= v.acquisitionCost, {
+    message: "Salvage value cannot exceed the cost",
+    path: ["salvageValue"],
+  })
+  .refine((v) => !v.postAcquisition || !!v.fundingAccountId, {
+    message: "Choose the account the asset was paid from",
+    path: ["fundingAccountId"],
+  });
+
+export type FixedAssetFormInput = z.infer<typeof fixedAssetSchema>;
+
+export const recordDepreciationSchema = z.object({
+  entryId: z.string().min(1),
+  date: z.date().optional(),
+});
+export type RecordDepreciationInput = z.infer<typeof recordDepreciationSchema>;

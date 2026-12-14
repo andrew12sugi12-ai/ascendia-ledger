@@ -34,6 +34,7 @@ import {
   MessageCircle,
   Landmark,
   HandCoins,
+  Building2,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
@@ -122,6 +123,10 @@ export function useNavSections({
         { href: "/expenses", label: t.expenses, icon: Wallet },
         { href: "/payments", label: t.payments, icon: Banknote },
       ],
+    },
+    {
+      label: t.assets,
+      links: [{ href: "/assets", label: t.fixedAssets, icon: Building2 }],
     },
     {
       label: t.liabilities,

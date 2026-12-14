@@ -41,6 +41,8 @@ enum JournalSourceType {
   LOAN_DISBURSEMENT
   LOAN_PAYMENT
   PAYROLL
+  ASSET_ACQUISITION
+  DEPRECIATION
 }
 
 enum ExpenseCategory {
@@ -119,6 +121,22 @@ enum PayrollRunStatus {
   POSTED
 }
 
+enum DepreciationMethod {
+  STRAIGHT_LINE // garis lurus
+  DECLINING_BALANCE // saldo menurun (double-declining)
+}
+
+enum FixedAssetStatus {
+  ACTIVE
+  FULLY_DEPRECIATED
+  DISPOSED
+}
+
+enum DepreciationEntryStatus {
+  PENDING
+  POSTED
+}
+
 model User {
   id             String         @id @default(cuid())
   name           String
@@ -175,6 +193,9 @@ model Account {
   loansAsDisbursement  Loan[]      @relation("LoanDisbursementAccount")
   loansAsInterest      Loan[]      @relation("LoanInterestAccount")
   payrollRuns          PayrollRun[] @relation("PayrollCashAccount")
+  fixedAssetsAsCost    FixedAsset[] @relation("FixedAssetCostAccount")
+  fixedAssetsAsAccum   FixedAsset[] @relation("FixedAssetAccumAccount")
+  fixedAssetsAsExpense FixedAsset[] @relation("FixedAssetExpenseAccount")
 
   @@index([type])
 }
@@ -200,6 +221,8 @@ model JournalEntry {
   loanDisbursement  Loan?             @relation("LoanDisbursementJournal")
   loanInstallment   LoanInstallment?  @relation("LoanInstallmentJournal")
   payrollRun        PayrollRun?       @relation("PayrollJournal")
+  assetAcquisition  FixedAsset?        @relation("FixedAssetAcquisitionJournal")
+  depreciation      DepreciationEntry? @relation("DepreciationJournal")
 
   @@index([date])
 }
@@ -553,6 +576,64 @@ model PayrollItem {
 
   @@index([payrollRunId])
   @@index([employeeId])
+}
+
+// A fixed asset (aktiva tetap). The depreciation schedule lives in
+// DepreciationEntry; each period's depreciation posts Dr depreciation expense /
+// Cr accumulated depreciation when the accountant records it.
+model FixedAsset {
+  id              String   @id @default(cuid())
+  name            String
+  category        String?
+  reference       String? // asset tag / serial
+  acquisitionDate DateTime
+  acquisitionCost Decimal  @db.Decimal(18, 2)
+  salvageValue    Decimal  @db.Decimal(18, 2) @default(0) // residual / nilai sisa
+  usefulLifeMonths Int
+  method          DepreciationMethod @default(STRAIGHT_LINE)
+
+  // GL wiring
+  assetAccountId       String
+  assetAccount         Account @relation("FixedAssetCostAccount", fields: [assetAccountId], references: [id])
+  accumulatedAccountId String
+  accumulatedAccount   Account @relation("FixedAssetAccumAccount", fields: [accumulatedAccountId], references: [id])
+  expenseAccountId     String
+  expenseAccount       Account @relation("FixedAssetExpenseAccount", fields: [expenseAccountId], references: [id])
+
+  // Optional acquisition posting (Dr asset / Cr cash/payable). Null if the
+  // purchase was already recorded elsewhere.
+  acquisitionJournalEntryId String?       @unique
+  acquisitionJournalEntry   JournalEntry? @relation("FixedAssetAcquisitionJournal", fields: [acquisitionJournalEntryId], references: [id])
+
+  status      FixedAssetStatus @default(ACTIVE)
+  notes       String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  entries DepreciationEntry[]
+
+  @@index([status])
+}
+
+// One month of a fixed asset's depreciation schedule.
+model DepreciationEntry {
+  id           String   @id @default(cuid())
+  fixedAssetId String
+  fixedAsset   FixedAsset @relation(fields: [fixedAssetId], references: [id], onDelete: Cascade)
+  sequence     Int
+  periodDate   DateTime // the month this depreciation belongs to
+  amount       Decimal  @db.Decimal(18, 2)
+  bookValueAfter Decimal @db.Decimal(18, 2)
+
+  status         DepreciationEntryStatus @default(PENDING)
+  postedAt       DateTime?
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation("DepreciationJournal", fields: [journalEntryId], references: [id])
+
+  @@unique([fixedAssetId, sequence])
+  @@index([fixedAssetId])
+  @@index([periodDate])
+  @@index([status])
 }
 
 model PurchaseLine {

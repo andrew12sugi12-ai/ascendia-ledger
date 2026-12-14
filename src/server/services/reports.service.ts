@@ -265,6 +265,13 @@ export async function getBalanceSheet(asOfDate: Date) {
   const assetRows = trialBalance.rows.filter((r) => r.type === AccountType.ASSET);
   const equityRows = trialBalance.rows.filter((r) => r.type === AccountType.EQUITY);
 
+  // Present every asset on its natural (debit-positive) sign so contra-asset
+  // accounts — Akumulasi Penyusutan (CREDIT normal) — carry a negative balance
+  // and reduce assets, keeping Assets = Liabilities + Equity after depreciation.
+  for (const r of assetRows) {
+    r.balance = r.totalDebit - r.totalCredit;
+  }
+
   // Assets: current (isLongTerm=false) vs long-term/fixed (isLongTerm=true).
   // Kas & Bank shown as a single summarized line, detail schedule provided below.
   const cashBankRows = assetRows.filter((r) => isCashBankCode(r.code) && r.balance !== 0);
