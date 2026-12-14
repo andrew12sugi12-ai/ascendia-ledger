@@ -40,6 +40,7 @@ enum JournalSourceType {
   SALE_RETURN
   LOAN_DISBURSEMENT
   LOAN_PAYMENT
+  PAYROLL
 }
 
 enum ExpenseCategory {
@@ -113,6 +114,11 @@ enum LoanInstallmentStatus {
   OVERDUE
 }
 
+enum PayrollRunStatus {
+  DRAFT
+  POSTED
+}
+
 model User {
   id             String         @id @default(cuid())
   name           String
@@ -168,6 +174,7 @@ model Account {
   loansAsLiability     Loan[]      @relation("LoanLiabilityAccount")
   loansAsDisbursement  Loan[]      @relation("LoanDisbursementAccount")
   loansAsInterest      Loan[]      @relation("LoanInterestAccount")
+  payrollRuns          PayrollRun[] @relation("PayrollCashAccount")
 
   @@index([type])
 }
@@ -192,6 +199,7 @@ model JournalEntry {
   landedCost     LandedCost?       @relation("LandedCostJournal")
   loanDisbursement  Loan?             @relation("LoanDisbursementJournal")
   loanInstallment   LoanInstallment?  @relation("LoanInstallmentJournal")
+  payrollRun        PayrollRun?       @relation("PayrollJournal")
 
   @@index([date])
 }
@@ -477,6 +485,73 @@ model LoanInstallment {
   @@index([loanId])
   @@index([dueDate])
   @@index([status])
+}
+
+// An employee on the payroll (karyawan). Base salary is the default gross a
+// payroll run pre-fills; everything is still editable per run.
+model Employee {
+  id          String   @id @default(cuid())
+  name        String
+  position    String?
+  baseSalary  Decimal  @db.Decimal(18, 2) @default(0)
+  active      Boolean  @default(true)
+  npwp        String?
+  notes       String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  payrollItems PayrollItem[]
+
+  @@index([active])
+}
+
+// A monthly payroll run. Draft while amounts are edited; posting writes one
+// journal: Dr salary expense (gross+allowances) / Cr cash (net) + Cr the
+// deduction payables (BPJS, PPh 21, other). One run per month.
+model PayrollRun {
+  id          String           @id @default(cuid())
+  periodYear  Int
+  periodMonth Int // 1-12
+  payDate     DateTime
+  reference   String?
+  status      PayrollRunStatus @default(DRAFT)
+
+  cashAccountId String?
+  cashAccount   Account? @relation("PayrollCashAccount", fields: [cashAccountId], references: [id])
+
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation("PayrollJournal", fields: [journalEntryId], references: [id])
+
+  notes       String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  postedAt    DateTime?
+
+  items PayrollItem[]
+
+  @@unique([periodYear, periodMonth])
+  @@index([status])
+}
+
+// One employee's line on a payroll run. net = gross + allowances - deductions.
+model PayrollItem {
+  id           String  @id @default(cuid())
+  payrollRunId String
+  payrollRun   PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employeeId   String?
+  employee     Employee?  @relation(fields: [employeeId], references: [id])
+  employeeName String // snapshot (survives employee edits/deletes)
+  position     String?
+
+  grossSalary    Decimal @db.Decimal(18, 2) @default(0)
+  allowances     Decimal @db.Decimal(18, 2) @default(0)
+  deductionBpjs  Decimal @db.Decimal(18, 2) @default(0)
+  deductionPph21 Decimal @db.Decimal(18, 2) @default(0)
+  deductionOther Decimal @db.Decimal(18, 2) @default(0)
+  netPay         Decimal @db.Decimal(18, 2) @default(0)
+
+  @@index([payrollRunId])
+  @@index([employeeId])
 }
 
 model PurchaseLine {
