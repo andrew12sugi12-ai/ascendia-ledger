@@ -141,6 +141,7 @@ export function useNavSections({
         { href: "/reports/inventory/sparepart", label: t.inventorySparepart, icon: ClipboardList },
         { href: "/reports/inventory/bicycle", label: t.inventoryBicycle, icon: ClipboardList },
         { href: "/reports/monthly", label: t.monthlyReports, icon: CalendarRange },
+        { href: "/reports/ppn", label: t.ppnReport, icon: Receipt },
       ],
     },
     {

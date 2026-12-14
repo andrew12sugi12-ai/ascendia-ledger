@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { AccountType } from "@/generated/prisma";
+import { PPN_ACCOUNTS } from "@/lib/company";
 
 export type TrialBalanceRow = {
   accountId: string;
@@ -124,6 +125,55 @@ export async function getIncomeStatement(startDate: Date, endDate: Date) {
     otherTotal,
     operatingExpenses,
     netIncome,
+  };
+}
+
+/**
+ * SPT Masa PPN summary for a period: net the output VAT collected on sales
+ * (PPN Keluaran, 2210) against the input VAT paid on imports/purchases
+ * (PPN Masukan, 1300). A positive net is Kurang Bayar (owed to DJP); a
+ * negative net is Lebih Bayar (overpaid — carried forward / compensated).
+ *
+ * Reads the actual journal movements, so sales returns (which debit 2210)
+ * and any input-VAT reversals net out automatically.
+ */
+export async function getPpnReport(startDate: Date, endDate: Date) {
+  const lines = await prisma.journalLine.findMany({
+    where: {
+      journalEntry: { date: { gte: startDate, lte: endDate } },
+      account: { code: { in: [PPN_ACCOUNTS.keluaran, PPN_ACCOUNTS.masukan] } },
+    },
+    include: { account: { select: { code: true } } },
+  });
+
+  let outputCredit = 0; // 2210 credits — VAT charged on sales
+  let outputDebit = 0; //  2210 debits — VAT reversed on sales returns
+  let inputDebit = 0; //   1300 debits — VAT claimable on imports/purchases
+  let inputCredit = 0; //  1300 credits — input VAT reversed
+
+  for (const l of lines) {
+    if (l.account.code === PPN_ACCOUNTS.keluaran) {
+      outputCredit += Number(l.credit);
+      outputDebit += Number(l.debit);
+    } else {
+      inputDebit += Number(l.debit);
+      inputCredit += Number(l.credit);
+    }
+  }
+
+  const outputVat = outputCredit - outputDebit; // net output VAT (sales less returns)
+  const inputVat = inputDebit - inputCredit; //    net input VAT (imports less reversals)
+  const netPayable = outputVat - inputVat; //      >0 kurang bayar, <0 lebih bayar
+
+  return {
+    outputVat,
+    inputVat,
+    netPayable,
+    outputCredit,
+    outputDebit,
+    inputDebit,
+    inputCredit,
+    hasReturns: outputDebit > 0 || inputCredit > 0,
   };
 }
 
