@@ -70,19 +70,22 @@ export type PayrollItemInput = {
   position?: string | null;
   grossSalary: number;
   allowances: number;
+  bonus: number;
   deductionBpjs: number;
   deductionPph21: number;
   deductionOther: number;
 };
 
 function netOf(i: PayrollItemInput) {
-  return round2(i.grossSalary + i.allowances - i.deductionBpjs - i.deductionPph21 - i.deductionOther);
+  return round2(
+    i.grossSalary + i.allowances + i.bonus - i.deductionBpjs - i.deductionPph21 - i.deductionOther
+  );
 }
 
 export async function listPayrollRuns() {
   const runs = await prisma.payrollRun.findMany({
     orderBy: [{ periodYear: "desc" }, { periodMonth: "desc" }],
-    include: { items: { select: { netPay: true, grossSalary: true, allowances: true } } },
+    include: { items: { select: { netPay: true, grossSalary: true, allowances: true, bonus: true } } },
   });
   return runs.map((r) => ({
     id: r.id,
@@ -92,7 +95,9 @@ export async function listPayrollRuns() {
     status: r.status,
     employeeCount: r.items.length,
     totalNet: round2(r.items.reduce((s, i) => s + Number(i.netPay), 0)),
-    totalGross: round2(r.items.reduce((s, i) => s + Number(i.grossSalary) + Number(i.allowances), 0)),
+    totalGross: round2(
+      r.items.reduce((s, i) => s + Number(i.grossSalary) + Number(i.allowances) + Number(i.bonus), 0)
+    ),
   }));
 }
 
@@ -139,6 +144,7 @@ export async function createPayrollRun(input: {
           position: e.position,
           grossSalary: e.baseSalary,
           allowances: new Prisma.Decimal(0),
+          bonus: new Prisma.Decimal(0),
           deductionBpjs: new Prisma.Decimal(0),
           deductionPph21: new Prisma.Decimal(0),
           deductionOther: new Prisma.Decimal(0),
@@ -167,6 +173,7 @@ export async function updatePayrollRunItems(runId: string, items: PayrollItemInp
           position: i.position?.trim() || null,
           grossSalary: new Prisma.Decimal(round2(i.grossSalary)),
           allowances: new Prisma.Decimal(round2(i.allowances)),
+          bonus: new Prisma.Decimal(round2(i.bonus)),
           deductionBpjs: new Prisma.Decimal(round2(i.deductionBpjs)),
           deductionPph21: new Prisma.Decimal(round2(i.deductionPph21)),
           deductionOther: new Prisma.Decimal(round2(i.deductionOther)),
@@ -194,7 +201,9 @@ export async function postPayrollRun(input: {
   if (run.status !== "DRAFT") throw new Error("This payroll run is already posted.");
   if (run.items.length === 0) throw new Error("Add at least one employee before posting.");
 
-  const totalEarnings = round2(run.items.reduce((s, i) => s + Number(i.grossSalary) + Number(i.allowances), 0));
+  const totalEarnings = round2(
+    run.items.reduce((s, i) => s + Number(i.grossSalary) + Number(i.allowances) + Number(i.bonus), 0)
+  );
   const totalBpjs = round2(run.items.reduce((s, i) => s + Number(i.deductionBpjs), 0));
   const totalPph21 = round2(run.items.reduce((s, i) => s + Number(i.deductionPph21), 0));
   const totalOther = round2(run.items.reduce((s, i) => s + Number(i.deductionOther), 0));

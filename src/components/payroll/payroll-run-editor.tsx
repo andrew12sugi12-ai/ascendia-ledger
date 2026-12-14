@@ -34,6 +34,7 @@ type Item = {
   position: string | null;
   grossSalary: number;
   allowances: number;
+  bonus: number;
   deductionBpjs: number;
   deductionPph21: number;
   deductionOther: number;
@@ -42,7 +43,7 @@ type Item = {
 type Acct = { id: string; code: string; name: string };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const net = (i: Item) => r2(i.grossSalary + i.allowances - i.deductionBpjs - i.deductionPph21 - i.deductionOther);
+const net = (i: Item) => r2(i.grossSalary + i.allowances + i.bonus - i.deductionBpjs - i.deductionPph21 - i.deductionOther);
 
 export function PayrollRunEditor({
   runId,
@@ -68,7 +69,7 @@ export function PayrollRunEditor({
   function addRow() {
     setItems((prev) => [
       ...prev,
-      { employeeId: null, employeeName: "", position: null, grossSalary: 0, allowances: 0, deductionBpjs: 0, deductionPph21: 0, deductionOther: 0 },
+      { employeeId: null, employeeName: "", position: null, grossSalary: 0, allowances: 0, bonus: 0, deductionBpjs: 0, deductionPph21: 0, deductionOther: 0 },
     ]);
   }
   function removeRow(idx: number) {
@@ -77,7 +78,7 @@ export function PayrollRunEditor({
 
   const totals = items.reduce(
     (a, i) => ({
-      gross: a.gross + i.grossSalary + i.allowances,
+      gross: a.gross + i.grossSalary + i.allowances + i.bonus,
       bpjs: a.bpjs + i.deductionBpjs,
       pph21: a.pph21 + i.deductionPph21,
       other: a.other + i.deductionOther,
@@ -95,6 +96,7 @@ export function PayrollRunEditor({
         position: i.position,
         grossSalary: i.grossSalary || 0,
         allowances: i.allowances || 0,
+        bonus: i.bonus || 0,
         deductionBpjs: i.deductionBpjs || 0,
         deductionPph21: i.deductionPph21 || 0,
         deductionOther: i.deductionOther || 0,
@@ -140,6 +142,7 @@ export function PayrollRunEditor({
               <th className="text-left">{t.employeeName}</th>
               <th className="text-right">{t.gross}</th>
               <th className="text-right">{t.allowances}</th>
+              <th className="text-right">{t.bonus}</th>
               <th className="text-right">{t.bpjs}</th>
               <th className="text-right">{t.pph21}</th>
               <th className="text-right">{t.otherDeduction}</th>
@@ -160,6 +163,7 @@ export function PayrollRunEditor({
                 </td>
                 <td><CurrencyInput value={it.grossSalary} onValueChange={(v) => patch(idx, "grossSalary", v ?? 0)} className={num} /></td>
                 <td><CurrencyInput value={it.allowances} onValueChange={(v) => patch(idx, "allowances", v ?? 0)} className={num} /></td>
+                <td><CurrencyInput value={it.bonus} onValueChange={(v) => patch(idx, "bonus", v ?? 0)} className={num} /></td>
                 <td><CurrencyInput value={it.deductionBpjs} onValueChange={(v) => patch(idx, "deductionBpjs", v ?? 0)} className={num} /></td>
                 <td><CurrencyInput value={it.deductionPph21} onValueChange={(v) => patch(idx, "deductionPph21", v ?? 0)} className={num} /></td>
                 <td><CurrencyInput value={it.deductionOther} onValueChange={(v) => patch(idx, "deductionOther", v ?? 0)} className={num} /></td>
@@ -172,13 +176,14 @@ export function PayrollRunEditor({
               </tr>
             ))}
             {items.length === 0 && (
-              <tr><td colSpan={8} className="px-2 py-6 text-center text-muted-foreground">{t.noItems}</td></tr>
+              <tr><td colSpan={9} className="px-2 py-6 text-center text-muted-foreground">{t.noItems}</td></tr>
             )}
           </tbody>
           <tfoot>
             <tr className="border-t font-semibold [&>td]:px-2 [&>td]:py-2 [&>td]:text-right [&>td]:tabular-nums">
               <td className="text-left">{dict.common.total}</td>
               <td>{formatIDR(totals.gross)}</td>
+              <td></td>
               <td></td>
               <td>{formatIDR(totals.bpjs)}</td>
               <td>{formatIDR(totals.pph21)}</td>

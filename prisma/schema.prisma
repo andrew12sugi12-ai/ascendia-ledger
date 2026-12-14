@@ -545,6 +545,7 @@ model PayrollItem {
 
   grossSalary    Decimal @db.Decimal(18, 2) @default(0)
   allowances     Decimal @db.Decimal(18, 2) @default(0)
+  bonus          Decimal @db.Decimal(18, 2) @default(0) // THR / bonus (earnings)
   deductionBpjs  Decimal @db.Decimal(18, 2) @default(0)
   deductionPph21 Decimal @db.Decimal(18, 2) @default(0)
   deductionOther Decimal @db.Decimal(18, 2) @default(0)

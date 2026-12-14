@@ -34,7 +34,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
 
   const totals = run.items.reduce(
     (a, i) => ({
-      gross: a.gross + Number(i.grossSalary) + Number(i.allowances),
+      gross: a.gross + Number(i.grossSalary) + Number(i.allowances) + Number(i.bonus),
       bpjs: a.bpjs + Number(i.deductionBpjs),
       pph21: a.pph21 + Number(i.deductionPph21),
       other: a.other + Number(i.deductionOther),
@@ -71,6 +71,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
             position: i.position,
             grossSalary: Number(i.grossSalary),
             allowances: Number(i.allowances),
+            bonus: Number(i.bonus),
             deductionBpjs: Number(i.deductionBpjs),
             deductionPph21: Number(i.deductionPph21),
             deductionOther: Number(i.deductionOther),
@@ -85,6 +86,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                   <TableHead>{t.employeeName}</TableHead>
                   <TableHead className="text-right">{t.gross}</TableHead>
                   <TableHead className="text-right">{t.allowances}</TableHead>
+                  <TableHead className="text-right">{t.bonus}</TableHead>
                   <TableHead className="text-right">{t.bpjs}</TableHead>
                   <TableHead className="text-right">{t.pph21}</TableHead>
                   <TableHead className="text-right">{t.otherDeduction}</TableHead>
@@ -97,6 +99,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                     <TableCell className="font-medium">{i.employeeName}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.grossSalary))}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.allowances))}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.bonus))}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionBpjs))}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionPph21))}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionOther))}</TableCell>
@@ -108,6 +111,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 <TableRow>
                   <TableCell className="font-medium">{dict.common.total}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.gross)}</TableCell>
+                  <TableCell />
                   <TableCell />
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.bpjs)}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.pph21)}</TableCell>

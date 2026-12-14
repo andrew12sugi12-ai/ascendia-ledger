@@ -16,6 +16,7 @@ export const payrollItemSchema = z.object({
   position: z.string().nullable().optional(),
   grossSalary: z.number().nonnegative(),
   allowances: z.number().nonnegative(),
+  bonus: z.number().nonnegative(),
   deductionBpjs: z.number().nonnegative(),
   deductionPph21: z.number().nonnegative(),
   deductionOther: z.number().nonnegative(),
