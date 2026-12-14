@@ -38,6 +38,8 @@ enum JournalSourceType {
   ADJUSTMENT
   LANDED_COST
   SALE_RETURN
+  LOAN_DISBURSEMENT
+  LOAN_PAYMENT
 }
 
 enum ExpenseCategory {
@@ -70,6 +72,45 @@ enum GiroStatus {
 enum ProductCategory {
   SPAREPART
   BICYCLE
+}
+
+// ---- Loans (pinjaman) ----
+enum LoanLenderType {
+  BANK
+  LEASING
+  SHAREHOLDER // pemegang saham
+  AFFILIATE // afiliasi
+  OTHER
+}
+
+enum LoanInterestMethod {
+  FLAT // bunga flat — interest on original principal
+  ANUITAS // annuity — equal installments, interest on outstanding
+  EFEKTIF // effective / declining balance — interest on outstanding, fixed principal
+}
+
+enum LoanRepaymentFrequency {
+  MONTHLY
+  QUARTERLY
+  BULLET // principal in one payment at maturity
+}
+
+enum LoanRateType {
+  FIXED
+  FLOATING
+}
+
+enum LoanStatus {
+  ACTIVE
+  PAID_OFF
+  DEFAULTED
+  CANCELLED
+}
+
+enum LoanInstallmentStatus {
+  PENDING
+  PAID
+  OVERDUE
 }
 
 model User {
@@ -124,6 +165,9 @@ model Account {
   purchasesAsPayment Purchase[]    @relation("PurchasePaymentAccount")
   salesAsPayment     Sale[]        @relation("SalePaymentAccount")
   payments           Payment[]     @relation("PaymentAccount")
+  loansAsLiability     Loan[]      @relation("LoanLiabilityAccount")
+  loansAsDisbursement  Loan[]      @relation("LoanDisbursementAccount")
+  loansAsInterest      Loan[]      @relation("LoanInterestAccount")
 
   @@index([type])
 }
@@ -146,6 +190,8 @@ model JournalEntry {
   returnRevenue  SalesReturn?      @relation("ReturnRevenueJournal")
   returnCOGS     SalesReturn?      @relation("ReturnCOGSJournal")
   landedCost     LandedCost?       @relation("LandedCostJournal")
+  loanDisbursement  Loan?             @relation("LoanDisbursementJournal")
+  loanInstallment   LoanInstallment?  @relation("LoanInstallmentJournal")
 
   @@index([date])
 }
@@ -364,6 +410,73 @@ model LandedCost {
   createdAt      DateTime @default(now())
 
   @@index([purchaseId])
+}
+
+// A loan the company has taken out (pinjaman). v1: IDR, payable only. The
+// repayment schedule lives in LoanInstallment; disbursement and each payment
+// post double-entry journals. GL wiring: Dr disbursementAccount / Cr
+// loanAccount at drawdown; each payment Dr loanAccount (principal) + Dr
+// interestAccount (interest) / Cr disbursementAccount (cash/bank).
+model Loan {
+  id                 String   @id @default(cuid())
+  reference          String?  // contract / akad number
+  lenderName         String
+  lenderType         LoanLenderType @default(BANK)
+  principal          Decimal  @db.Decimal(18, 2) // amount borrowed
+  // Annual nominal rate as a fraction (0.12 = 12%/yr).
+  annualInterestRate Decimal  @db.Decimal(9, 6)
+  rateType           LoanRateType           @default(FIXED)
+  interestMethod     LoanInterestMethod     @default(ANUITAS)
+  frequency          LoanRepaymentFrequency @default(MONTHLY)
+  termMonths         Int      // tenor in months
+  startDate          DateTime // disbursement date
+  firstDueDate       DateTime // first installment due date
+
+  // GL wiring
+  loanAccountId         String
+  loanAccount           Account @relation("LoanLiabilityAccount", fields: [loanAccountId], references: [id])
+  disbursementAccountId String
+  disbursementAccount   Account @relation("LoanDisbursementAccount", fields: [disbursementAccountId], references: [id])
+  interestAccountId     String
+  interestAccount       Account @relation("LoanInterestAccount", fields: [interestAccountId], references: [id])
+
+  // Drawdown posting (Dr cash/bank, Cr loan payable). Null until posted.
+  disbursementJournalEntryId String?       @unique
+  disbursementJournalEntry   JournalEntry? @relation("LoanDisbursementJournal", fields: [disbursementJournalEntryId], references: [id])
+
+  status      LoanStatus @default(ACTIVE)
+  notes       String?
+  createdById String
+  createdAt   DateTime   @default(now())
+
+  installments LoanInstallment[]
+
+  @@index([status])
+  @@index([lenderType])
+}
+
+// One scheduled repayment of a loan.
+model LoanInstallment {
+  id           String   @id @default(cuid())
+  loanId       String
+  loan         Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  sequence     Int      // 1..n
+  dueDate      DateTime
+  principalDue Decimal  @db.Decimal(18, 2)
+  interestDue  Decimal  @db.Decimal(18, 2)
+  totalDue     Decimal  @db.Decimal(18, 2) // principalDue + interestDue
+
+  status     LoanInstallmentStatus @default(PENDING)
+  paidAt     DateTime?
+  paidAmount Decimal?  @db.Decimal(18, 2) // actual amount paid (may differ on early payoff)
+
+  paymentJournalEntryId String?       @unique
+  paymentJournalEntry   JournalEntry? @relation("LoanInstallmentJournal", fields: [paymentJournalEntryId], references: [id])
+
+  @@unique([loanId, sequence])
+  @@index([loanId])
+  @@index([dueDate])
+  @@index([status])
 }
 
 model PurchaseLine {

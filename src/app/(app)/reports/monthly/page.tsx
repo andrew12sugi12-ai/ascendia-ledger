@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDict } from "@/lib/i18n/server";
-import { TrendingUp, FileSpreadsheet, ArrowLeftRight, BarChart3 } from "lucide-react";
+import { TrendingUp, FileSpreadsheet, ArrowLeftRight, BarChart3, Receipt } from "lucide-react";
 import { reportYearMonth, isoFromLocalDate } from "@/lib/report-dates";
 import { ExcelButton } from "@/components/reports/excel-button";
 
@@ -40,6 +40,11 @@ export default async function MonthlyReportsPage() {
       label: dict.reports.performanceTitle,
       href: `/reports/performance?start=${m.start}&end=${m.end}`,
       icon: BarChart3,
+    },
+    {
+      label: dict.reports.ppnTitle,
+      href: `/reports/tax?view=masa&start=${m.start}&end=${m.end}`,
+      icon: Receipt,
     },
   ];
 

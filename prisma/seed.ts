@@ -75,6 +75,7 @@ const CHART_OF_ACCOUNTS: {
   { code: "6850", name: "Biaya Pajak & BPJS", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6890", name: "Penyesuaian Persediaan", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6895", name: "Laba/Rugi Selisih Kurs (FX Gain/Loss)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
+  { code: "6080", name: "Biaya Bunga Pinjaman (Interest Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6900", name: "Biaya Lain-Lain", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
 ];
 
