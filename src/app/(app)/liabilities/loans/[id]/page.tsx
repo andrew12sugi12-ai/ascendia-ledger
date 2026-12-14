@@ -50,7 +50,7 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
     { label: t.principal, value: formatIDR(Number(loan.principal)) },
     { label: t.outstanding, value: formatIDR(outstanding) },
     { label: t.annualRate, value: `${(Number(loan.annualInterestRate) * 100).toFixed(2)}% (${loan.rateType === "FIXED" ? t.rateFixed : t.rateFloating})` },
-    { label: t.interestMethod, value: (methodLabel[loan.interestMethod] ?? "").split(" — ")[0] },
+    { label: t.interestMethod, value: (methodLabel[loan.interestMethod] ?? "").split(" (")[0] },
     { label: t.frequency, value: freqLabel[loan.frequency] ?? loan.frequency },
     { label: t.loanAccount, value: `${loan.loanAccount.code} · ${loan.loanAccount.name}` },
     { label: t.interestAccount, value: `${loan.interestAccount.code} · ${loan.interestAccount.name}` },

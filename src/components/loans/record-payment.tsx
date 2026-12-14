@@ -85,9 +85,13 @@ export function RecordPaymentButton({
           </div>
           <div className="space-y-1.5">
             <Label>{t.paymentAccount}</Label>
-            <Select value={paymentAccountId} onValueChange={(v) => setPaymentAccountId(v ?? "")}>
+            <Select
+              items={Object.fromEntries(cashBankAccounts.map((a) => [a.id, `${a.code} · ${a.name}`]))}
+              value={paymentAccountId}
+              onValueChange={(v) => setPaymentAccountId(v ?? "")}
+            >
               <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 {cashBankAccounts.map((a) => (
                   <SelectItem key={a.id} value={a.id}>{a.code} · {a.name}</SelectItem>
                 ))}

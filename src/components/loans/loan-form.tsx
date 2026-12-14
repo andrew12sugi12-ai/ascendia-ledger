@@ -63,6 +63,17 @@ export function LoanForm({
 
   const acctLabel = (a: Acct) => `${a.code} · ${a.name}`;
 
+  // base-ui Select resolves the trigger label from this value->label map.
+  const lenderTypeItems: Record<string, string> = {
+    BANK: t.lenderBank, LEASING: t.lenderLeasing, SHAREHOLDER: t.lenderShareholder, AFFILIATE: t.lenderAffiliate, OTHER: t.lenderOther,
+  };
+  const rateTypeItems: Record<string, string> = { FIXED: t.rateFixed, FLOATING: t.rateFloating };
+  const methodItems: Record<string, string> = { ANUITAS: t.methodAnuitas, EFEKTIF: t.methodEfektif, FLAT: t.methodFlat };
+  const frequencyItems: Record<string, string> = { MONTHLY: t.freqMonthly, QUARTERLY: t.freqQuarterly, BULLET: t.freqBullet };
+  const liabilityItems = Object.fromEntries(liabilityAccounts.map((a) => [a.id, acctLabel(a)]));
+  const cashBankItems = Object.fromEntries(cashBankAccounts.map((a) => [a.id, acctLabel(a)]));
+  const expenseItems = Object.fromEntries(expenseAccounts.map((a) => [a.id, acctLabel(a)]));
+
   async function submit() {
     setSaving(true);
     try {
@@ -105,7 +116,7 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5">
             <Label>{t.lenderType}</Label>
-            <Select value={lenderType} onValueChange={(v) => setLenderType(v ?? "BANK")}>
+            <Select items={lenderTypeItems} value={lenderType} onValueChange={(v) => setLenderType(v ?? "BANK")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="BANK">{t.lenderBank}</SelectItem>
@@ -138,7 +149,7 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5">
             <Label>{t.rateType}</Label>
-            <Select value={rateType} onValueChange={(v) => setRateType(v ?? "FIXED")}>
+            <Select items={rateTypeItems} value={rateType} onValueChange={(v) => setRateType(v ?? "FIXED")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="FIXED">{t.rateFixed}</SelectItem>
@@ -148,9 +159,9 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5">
             <Label>{t.interestMethod}</Label>
-            <Select value={interestMethod} onValueChange={(v) => setInterestMethod(v ?? "ANUITAS")}>
+            <Select items={methodItems} value={interestMethod} onValueChange={(v) => setInterestMethod(v ?? "ANUITAS")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 <SelectItem value="ANUITAS">{t.methodAnuitas}</SelectItem>
                 <SelectItem value="EFEKTIF">{t.methodEfektif}</SelectItem>
                 <SelectItem value="FLAT">{t.methodFlat}</SelectItem>
@@ -159,9 +170,9 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5">
             <Label>{t.frequency}</Label>
-            <Select value={frequency} onValueChange={(v) => setFrequency(v ?? "MONTHLY")}>
+            <Select items={frequencyItems} value={frequency} onValueChange={(v) => setFrequency(v ?? "MONTHLY")}>
               <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 <SelectItem value="MONTHLY">{t.freqMonthly}</SelectItem>
                 <SelectItem value="QUARTERLY">{t.freqQuarterly}</SelectItem>
                 <SelectItem value="BULLET">{t.freqBullet}</SelectItem>
@@ -190,9 +201,9 @@ export function LoanForm({
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>{t.loanAccount}</Label>
-            <Select value={loanAccountId} onValueChange={(v) => setLoanAccountId(v ?? "")}>
+            <Select items={liabilityItems} value={loanAccountId} onValueChange={(v) => setLoanAccountId(v ?? "")}>
               <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 {liabilityAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -200,9 +211,9 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5">
             <Label>{t.disbursementAccount}</Label>
-            <Select value={disbursementAccountId} onValueChange={(v) => setDisbursementAccountId(v ?? "")}>
+            <Select items={cashBankItems} value={disbursementAccountId} onValueChange={(v) => setDisbursementAccountId(v ?? "")}>
               <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 {cashBankAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -210,9 +221,9 @@ export function LoanForm({
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label>{t.interestAccount}</Label>
-            <Select value={interestAccountId} onValueChange={(v) => setInterestAccountId(v ?? "")}>
+            <Select items={expenseItems} value={interestAccountId} onValueChange={(v) => setInterestAccountId(v ?? "")}>
               <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent>
+              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
                 {expenseAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
               </SelectContent>
             </Select>
