@@ -43,6 +43,12 @@ enum JournalSourceType {
   PAYROLL
   ASSET_ACQUISITION
   DEPRECIATION
+  ASSET_DISPOSAL
+  ASSET_IMPROVEMENT
+  ASSET_REVALUATION
+  LOAN_PREPAYMENT
+  LOAN_PAYOFF
+  LOAN_WRITE_OFF
 }
 
 enum ExpenseCategory {
@@ -108,6 +114,7 @@ enum LoanStatus {
   PAID_OFF
   DEFAULTED
   CANCELLED
+  WRITTEN_OFF // lender forgave the remaining balance
 }
 
 enum LoanInstallmentStatus {
@@ -135,6 +142,19 @@ enum FixedAssetStatus {
 enum DepreciationEntryStatus {
   PENDING
   POSTED
+}
+
+enum AssetEventType {
+  DISPOSAL // sold or destroyed
+  IMPROVEMENT // capital improvement — adds to cost basis
+  REVALUATION // carrying value written up (surplus) or down (impairment loss)
+}
+
+enum LoanEventType {
+  PREPAYMENT // extra principal; remaining schedule recomputed
+  PAYOFF // full early settlement
+  RATE_CHANGE // floating-rate adjustment
+  WRITE_OFF // lender forgives the remaining balance
 }
 
 model User {
@@ -223,6 +243,8 @@ model JournalEntry {
   payrollRun        PayrollRun?       @relation("PayrollJournal")
   assetAcquisition  FixedAsset?        @relation("FixedAssetAcquisitionJournal")
   depreciation      DepreciationEntry? @relation("DepreciationJournal")
+  assetEvent        AssetEvent?        @relation("AssetEventJournal")
+  loanEvent         LoanEvent?         @relation("LoanEventJournal")
 
   @@index([date])
 }
@@ -481,6 +503,7 @@ model Loan {
   createdAt   DateTime   @default(now())
 
   installments LoanInstallment[]
+  events       LoanEvent[]
 
   @@index([status])
   @@index([lenderType])
@@ -606,11 +629,13 @@ model FixedAsset {
   acquisitionJournalEntry   JournalEntry? @relation("FixedAssetAcquisitionJournal", fields: [acquisitionJournalEntryId], references: [id])
 
   status      FixedAssetStatus @default(ACTIVE)
+  disposedAt  DateTime?
   notes       String?
   createdById String
   createdAt   DateTime @default(now())
 
   entries DepreciationEntry[]
+  events  AssetEvent[]
 
   @@index([status])
 }
@@ -634,6 +659,48 @@ model DepreciationEntry {
   @@index([fixedAssetId])
   @@index([periodDate])
   @@index([status])
+}
+
+// A lifecycle event on a fixed asset: disposal, capital improvement, or
+// revaluation/impairment. Each carries its own journal entry.
+model AssetEvent {
+  id           String   @id @default(cuid())
+  fixedAssetId String
+  fixedAsset   FixedAsset @relation(fields: [fixedAssetId], references: [id], onDelete: Cascade)
+  type         AssetEventType
+  date         DateTime
+  amount       Decimal  @db.Decimal(18, 2) // proceeds (disposal) / cost added (improvement) / new carrying value (revaluation)
+  resultAmount Decimal? @db.Decimal(18, 2) // gain(+)/loss(-) on disposal; surplus(+)/impairment(-) on revaluation
+  note         String?
+
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation("AssetEventJournal", fields: [journalEntryId], references: [id])
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  @@index([fixedAssetId])
+  @@index([type])
+}
+
+// A lifecycle event on a loan: prepayment, early payoff, rate change, or
+// write-off. Rate changes carry no journal entry (newRate set instead).
+model LoanEvent {
+  id      String   @id @default(cuid())
+  loanId  String
+  loan    Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  type    LoanEventType
+  date    DateTime
+  amount  Decimal  @db.Decimal(18, 2) @default(0) // cash/principal moved; 0 for rate change
+  newRate Decimal? @db.Decimal(9, 6) // for RATE_CHANGE: the new annual rate (fraction)
+  note    String?
+
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation("LoanEventJournal", fields: [journalEntryId], references: [id])
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  @@index([loanId])
+  @@index([type])
 }
 
 model PurchaseLine {

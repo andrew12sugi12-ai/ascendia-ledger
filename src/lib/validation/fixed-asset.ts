@@ -33,3 +33,35 @@ export const recordDepreciationSchema = z.object({
   date: z.date().optional(),
 });
 export type RecordDepreciationInput = z.infer<typeof recordDepreciationSchema>;
+
+export const disposeAssetSchema = z
+  .object({
+    assetId: z.string().min(1),
+    date: z.date(),
+    proceeds: z.number().min(0, "Proceeds cannot be negative"),
+    cashAccountId: z.string().nullable().optional(),
+    note: z.string().optional(),
+  })
+  .refine((v) => v.proceeds === 0 || !!v.cashAccountId, {
+    message: "Choose where the proceeds landed",
+    path: ["cashAccountId"],
+  });
+export type DisposeAssetInput = z.infer<typeof disposeAssetSchema>;
+
+export const improveAssetSchema = z.object({
+  assetId: z.string().min(1),
+  date: z.date(),
+  amount: z.number().positive("Amount must be greater than zero"),
+  fundingAccountId: z.string().min(1, "Choose the funding account"),
+  extraMonths: z.number().int().min(0).optional(),
+  note: z.string().optional(),
+});
+export type ImproveAssetInput = z.infer<typeof improveAssetSchema>;
+
+export const revalueAssetSchema = z.object({
+  assetId: z.string().min(1),
+  date: z.date(),
+  newBookValue: z.number().min(0, "New carrying value cannot be negative"),
+  note: z.string().optional(),
+});
+export type RevalueAssetInput = z.infer<typeof revalueAssetSchema>;

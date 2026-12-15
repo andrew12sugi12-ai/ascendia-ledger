@@ -80,6 +80,12 @@ const CHART_OF_ACCOUNTS: {
   { code: "6895", name: "Laba/Rugi Selisih Kurs (FX Gain/Loss)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6080", name: "Biaya Bunga Pinjaman (Interest Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6090", name: "Biaya Penyusutan (Depreciation Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OPERATIONAL" },
+  { code: "6100", name: "Kerugian Pelepasan Aset Tetap (Loss on Disposal)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
+  { code: "6110", name: "Kerugian Penurunan Nilai Aset (Impairment Loss)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
+  { code: "4910", name: "Keuntungan Pelepasan Aset Tetap (Gain on Disposal)", type: "INCOME", normalBalance: "CREDIT" },
+  { code: "4920", name: "Pendapatan Lain-Lain (Other Income)", type: "INCOME", normalBalance: "CREDIT" },
+  { code: "3200", name: "Surplus Revaluasi Aset Tetap (Revaluation Surplus)", type: "EQUITY", normalBalance: "CREDIT" },
+  { code: "3300", name: "Tambahan Modal Disetor (Additional Paid-in Capital)", type: "EQUITY", normalBalance: "CREDIT" },
   { code: "6900", name: "Biaya Lain-Lain", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
 ];
 

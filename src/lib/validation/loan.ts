@@ -31,3 +31,37 @@ export const loanPaymentSchema = z.object({
 });
 
 export type LoanPaymentFormInput = z.infer<typeof loanPaymentSchema>;
+
+export const loanPrepaymentSchema = z.object({
+  loanId: z.string().min(1),
+  date: z.date(),
+  amount: z.number().positive("Prepayment must be greater than zero"),
+  paymentAccountId: z.string().min(1, "Choose the cash/bank account"),
+});
+export type LoanPrepaymentInput = z.infer<typeof loanPrepaymentSchema>;
+
+export const loanPayoffSchema = z.object({
+  loanId: z.string().min(1),
+  date: z.date(),
+  paymentAccountId: z.string().min(1, "Choose the cash/bank account"),
+  settlementAmount: z.number().positive().nullable().optional(),
+});
+export type LoanPayoffInput = z.infer<typeof loanPayoffSchema>;
+
+export const loanRateChangeSchema = z.object({
+  loanId: z.string().min(1),
+  date: z.date(),
+  newAnnualRate: z
+    .number()
+    .min(0, "Rate cannot be negative")
+    .max(1, "Enter the rate as a fraction (0.12 = 12%)"),
+});
+export type LoanRateChangeInput = z.infer<typeof loanRateChangeSchema>;
+
+export const loanWriteOffSchema = z.object({
+  loanId: z.string().min(1),
+  date: z.date(),
+  creditAccountId: z.string().min(1, "Choose the offset account"),
+  note: z.string().optional(),
+});
+export type LoanWriteOffInput = z.infer<typeof loanWriteOffSchema>;

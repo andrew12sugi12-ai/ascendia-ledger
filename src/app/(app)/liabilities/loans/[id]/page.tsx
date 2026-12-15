@@ -4,10 +4,11 @@ import { ArrowLeft } from "lucide-react";
 import { auth } from "@/auth";
 import { getDict } from "@/lib/i18n/server";
 import { getLoan } from "@/server/services/loans.service";
-import { listCashBankAccounts } from "@/server/services/accounts.service";
+import { listCashBankAccounts, listActiveAccounts } from "@/server/services/accounts.service";
 import { formatIDR } from "@/lib/currency";
 import { Badge } from "@/components/ui/badge";
 import { RecordPaymentButton } from "@/components/loans/record-payment";
+import { LoanActions } from "@/components/loans/loan-actions";
 import {
   Table,
   TableBody,
@@ -26,10 +27,15 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
   const role = session?.user.role;
   const canManage = role === "ADMIN" || role === "BOOKKEEPER";
 
-  const [loan, cashBank] = await Promise.all([getLoan(id), listCashBankAccounts()]);
+  const [loan, cashBank, accounts] = await Promise.all([getLoan(id), listCashBankAccounts(), listActiveAccounts()]);
   if (!loan) notFound();
 
   const cashBankAccounts = cashBank.map((a) => ({ id: a.id, code: a.code, name: a.name }));
+  // Write-off offset: other income (default) or equity (shareholder forgiveness).
+  const writeOffAccounts = accounts
+    .filter((a) => a.type === "INCOME" || a.type === "EQUITY")
+    .map((a) => ({ id: a.id, code: a.code, name: a.name }))
+    .sort((a, b) => (a.code === "4920" ? -1 : b.code === "4920" ? 1 : a.code.localeCompare(b.code)));
   const now = new Date();
 
   const methodLabel: Record<string, string> = { FLAT: t.methodFlat, ANUITAS: t.methodAnuitas, EFEKTIF: t.methodEfektif };
@@ -38,7 +44,10 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
     BANK: t.lenderBank, LEASING: t.lenderLeasing, SHAREHOLDER: t.lenderShareholder, AFFILIATE: t.lenderAffiliate, OTHER: t.lenderOther,
   };
   const statusLabel: Record<string, string> = {
-    ACTIVE: t.statusActive, PAID_OFF: t.statusPaidOff, DEFAULTED: t.statusDefaulted, CANCELLED: t.statusCancelled,
+    ACTIVE: t.statusActive, PAID_OFF: t.statusPaidOff, DEFAULTED: t.statusDefaulted, CANCELLED: t.statusCancelled, WRITTEN_OFF: t.statusWrittenOff,
+  };
+  const eventLabel: Record<string, string> = {
+    PREPAYMENT: t.evPrepayment, PAYOFF: t.evPayoff, RATE_CHANGE: t.evRateChange, WRITE_OFF: t.evWriteOff,
   };
 
   const outstanding = loan.installments
@@ -69,9 +78,20 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
           <h1 className="text-2xl font-semibold tracking-tight">{loan.lenderName}</h1>
           {loan.reference && <p className="text-sm text-muted-foreground">{loan.reference}</p>}
         </div>
-        <Badge variant={loan.status === "ACTIVE" ? "secondary" : loan.status === "PAID_OFF" ? "outline" : "destructive"}>
-          {statusLabel[loan.status] ?? loan.status}
-        </Badge>
+        <div className="flex flex-col items-start gap-3 sm:items-end">
+          <Badge variant={loan.status === "ACTIVE" ? "secondary" : loan.status === "PAID_OFF" ? "outline" : "destructive"}>
+            {statusLabel[loan.status] ?? loan.status}
+          </Badge>
+          {canManage && loan.status === "ACTIVE" && (
+            <LoanActions
+              loanId={loan.id}
+              outstanding={Math.round(outstanding * 100) / 100}
+              isBullet={loan.frequency === "BULLET"}
+              cashBankAccounts={cashBankAccounts}
+              writeOffAccounts={writeOffAccounts}
+            />
+          )}
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -144,6 +164,38 @@ export default async function LoanDetailPage({ params }: { params: Promise<{ id:
           </Table>
         </div>
       </div>
+
+      {loan.events.length > 0 && (
+        <div>
+          <h2 className="mb-2 text-sm font-semibold">{t.eventsTitle}</h2>
+          <div className="overflow-x-auto rounded-xl border bg-card">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t.eventDate}</TableHead>
+                  <TableHead>{t.eventType}</TableHead>
+                  <TableHead className="text-right">{t.eventAmount}</TableHead>
+                  <TableHead>{t.notes}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loan.events.map((ev) => (
+                  <TableRow key={ev.id}>
+                    <TableCell className="whitespace-nowrap">{ev.date.toLocaleDateString("id-ID")}</TableCell>
+                    <TableCell>{eventLabel[ev.type] ?? ev.type}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {ev.type === "RATE_CHANGE"
+                        ? `${(Number(ev.newRate) * 100).toFixed(2)}%`
+                        : formatIDR(Number(ev.amount))}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{ev.note || "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
