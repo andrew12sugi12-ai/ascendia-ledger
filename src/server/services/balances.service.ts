@@ -120,7 +120,7 @@ export async function listCustomerAging() {
   const [customers, sales, receipts, returns] = await Promise.all([
     prisma.customer.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, openingBalance: true },
+      select: { id: true, name: true, phone: true, province: true, city: true, openingBalance: true },
     }),
     prisma.sale.findMany({
       where: { paymentAccount: { code: AR_ACCOUNT_CODE } },
@@ -154,7 +154,7 @@ export async function listCustomerAging() {
     const opening = Number(c.openingBalance);
     if (opening > 0) debits.push({ due: null, amount: opening });
     const aging = computeAging(debits, creditByCust.get(c.id) ?? 0);
-    return { id: c.id, name: c.name, phone: c.phone, ...aging };
+    return { id: c.id, name: c.name, phone: c.phone, province: c.province, city: c.city, ...aging };
   });
 }
 

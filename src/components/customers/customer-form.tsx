@@ -50,6 +50,8 @@ export function CustomerForm({
       phone: "",
       email: "",
       address: "",
+      province: "",
+      city: "",
       npwp: "",
       isActive: true,
       openingBalance: 0,
@@ -153,6 +155,34 @@ export function CustomerForm({
             </FormItem>
           )}
         />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="province"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{dict.contacts.province}</FormLabel>
+                <FormControl>
+                  <Input placeholder={dict.contacts.provincePlaceholder} {...field} value={field.value ?? ""} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <FormField
+            control={form.control}
+            name="city"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{dict.contacts.city}</FormLabel>
+                <FormControl>
+                  <Input placeholder={dict.contacts.cityPlaceholder} {...field} value={field.value ?? ""} />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </div>
         <FormField
           control={form.control}
           name="npwp"

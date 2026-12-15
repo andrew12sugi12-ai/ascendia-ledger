@@ -18,6 +18,8 @@ export function MyCustomerForm() {
   const [contactName, setContactName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [province, setProvince] = useState("");
+  const [city, setCity] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: React.FormEvent) {
@@ -32,6 +34,8 @@ export function MyCustomerForm() {
       contactName: contactName.trim() || undefined,
       phone: phone.trim() || undefined,
       address: address.trim() || undefined,
+      province: province.trim() || undefined,
+      city: city.trim() || undefined,
     });
     setBusy(false);
     if (res.ok) {
@@ -66,6 +70,20 @@ export function MyCustomerForm() {
           {dict.common.address} <span className="text-muted-foreground">({dict.common.optional})</span>
         </Label>
         <Input value={address} onChange={(e) => setAddress(e.target.value)} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label>
+            {dict.contacts.province} <span className="text-muted-foreground">({dict.common.optional})</span>
+          </Label>
+          <Input value={province} onChange={(e) => setProvince(e.target.value)} placeholder={dict.contacts.provincePlaceholder} />
+        </div>
+        <div className="space-y-1.5">
+          <Label>
+            {dict.contacts.city} <span className="text-muted-foreground">({dict.common.optional})</span>
+          </Label>
+          <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder={dict.contacts.cityPlaceholder} />
+        </div>
       </div>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>

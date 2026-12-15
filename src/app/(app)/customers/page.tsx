@@ -50,6 +50,7 @@ export default async function CustomersPage() {
           <TableHeader>
             <TableRow>
               <TableHead>{dict.common.name}</TableHead>
+              <TableHead>{t.wilayah}</TableHead>
               <TableHead className="text-right">{t.b0_30}</TableHead>
               <TableHead className="text-right">{t.b31_60}</TableHead>
               <TableHead className="text-right">{t.b61_90}</TableHead>
@@ -65,6 +66,9 @@ export default async function CustomersPage() {
                   <Link href={`/customers/${r.id}`} className="font-medium underline-offset-2 hover:underline">
                     {r.name}
                   </Link>
+                </TableCell>
+                <TableCell className="text-muted-foreground">
+                  {[r.city, r.province].filter(Boolean).join(", ") || "—"}
                 </TableCell>
                 <TableCell className="text-right"><Amt value={r.b0_30} /></TableCell>
                 <TableCell className="text-right"><Amt value={r.b31_60} /></TableCell>
@@ -91,7 +95,7 @@ export default async function CustomersPage() {
             ))}
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
                   {t.noCustomers}
                 </TableCell>
               </TableRow>
@@ -100,7 +104,7 @@ export default async function CustomersPage() {
           {rows.length > 0 && (
             <TableFooter>
               <TableRow>
-                <TableCell>{dict.common.total}</TableCell>
+                <TableCell colSpan={2}>{dict.common.total}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatIDR(sum("b0_30"))}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatIDR(sum("b31_60"))}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatIDR(sum("b61_90"))}</TableCell>

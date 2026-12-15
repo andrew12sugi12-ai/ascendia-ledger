@@ -344,6 +344,8 @@ model Customer {
   phone          String?
   email          String?
   address        String?
+  province       String? // provinsi — wilayah
+  city           String? // kota / kabupaten
   // Tax ID (NPWP / NIK) — required on a Faktur Pajak for this buyer. Null for a
   // non-registered buyer (faktur then uses NPWP 00.000.000.0-000.000).
   npwp           String?

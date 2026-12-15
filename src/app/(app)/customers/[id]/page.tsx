@@ -39,6 +39,11 @@ export default async function CustomerDetailPage({
               .filter(Boolean)
               .join(" · ") || dict.common.noContactInfo}
           </p>
+          {(customer.city || customer.province) && (
+            <p className="text-sm text-muted-foreground">
+              {[customer.city, customer.province].filter(Boolean).join(", ")}
+            </p>
+          )}
         </div>
         <div className="flex gap-2">
           <LinkButton

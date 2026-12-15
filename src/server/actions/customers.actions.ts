@@ -44,6 +44,8 @@ const myCustomerSchema = z.object({
   contactName: z.string().optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
+  province: z.string().optional(),
+  city: z.string().optional(),
 });
 
 export type MyCustomerResult =
@@ -77,6 +79,8 @@ export async function createMyCustomerAction(
       phone: parsed.data.phone,
       email: "",
       address: parsed.data.address,
+      province: parsed.data.province,
+      city: parsed.data.city,
       isActive: true,
       salesmanId: salesman.id,
     },

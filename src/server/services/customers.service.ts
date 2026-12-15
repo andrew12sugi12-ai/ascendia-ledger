@@ -36,6 +36,8 @@ export async function createCustomer(input: CustomerInput, createdById?: string)
         phone: input.phone,
         email: input.email,
         address: input.address,
+        province: input.province,
+        city: input.city,
         npwp: normalizeNpwp(input.npwp),
         isActive: input.isActive,
         openingBalance: new Prisma.Decimal(openingBalance),

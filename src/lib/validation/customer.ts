@@ -7,6 +7,8 @@ export const customerSchema = z.object({
   phone: z.string().optional(),
   email: z.string().email("Enter a valid email").optional().or(z.literal("")),
   address: z.string().optional(),
+  province: z.string().optional(),
+  city: z.string().optional(),
   npwp: z
     .string()
     .optional()
