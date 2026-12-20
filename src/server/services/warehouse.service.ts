@@ -267,10 +267,12 @@ export async function listStock(search?: string) {
 // ── Dashboard counts ────────────────────────────────────────────────────────
 
 export async function warehouseCounts() {
-  const [toReceive, toDeliver, returnsToReceive] = await Promise.all([
+  const [toReceive, toDeliver, returnsToReceive, assembledBikes, stockSkus] = await Promise.all([
     prisma.purchase.count({ where: { receivedAt: null } }),
     prisma.sale.count({ where: { status: SaleStatus.APPROVED } }),
     prisma.salesReturn.count({ where: { receivedAt: null } }),
+    prisma.product.count({ where: { isActive: true, assembled: true } }),
+    prisma.product.count({ where: { isActive: true, components: { none: {} } } }),
   ]);
-  return { toReceive, toDeliver, returnsToReceive };
+  return { toReceive, toDeliver, returnsToReceive, assembledBikes, stockSkus };
 }

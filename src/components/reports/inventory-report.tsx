@@ -1,6 +1,5 @@
 import { formatIDR } from "@/lib/currency";
 import { PrintButton } from "@/components/reports/print-button";
-import { isAssembledBike } from "@/lib/inventory-scope";
 import {
   Table,
   TableBody,
@@ -15,21 +14,47 @@ type ReportProduct = {
   id: string;
   sku: string;
   name: string;
+  category?: string;
+  assembled?: boolean;
   quantityOnHand: unknown;
   unitCost: unknown;
   components: { quantity: unknown; component: { quantityOnHand: unknown; unitCost: unknown } }[];
 };
 
 type Dict = {
-  reports: { companyName: string; asOf: string };
-  products: { sku: string; unitCost: string; stockValue: string; noProducts: string; buildable: string };
+  reports: {
+    companyName: string;
+    asOf: string;
+    invCategory: string;
+    invCkdBikes: string;
+    invAssembledNote: string;
+  };
+  products: {
+    sku: string;
+    unitCost: string;
+    stockValue: string;
+    noProducts: string;
+    buildable: string;
+    sparepart: string;
+    categoryComponent: string;
+    bicycle: string;
+    categoryPackaging: string;
+  };
   common: { name: string; quantity: string; total: string };
 };
 
+// A CKD bike has a bill of materials but holds no stock of its own (its parts
+// come out of stock at sale). An assembled bike DOES hold finished stock.
+function isCkdBike(p: ReportProduct): boolean {
+  return p.components.length > 0 && !p.assembled;
+}
+
 /**
  * A single inventory valuation report (used for both the Bicycle and the
- * Sparepart report). Stock-carrying items are valued; assembled bikes carry no
- * stock of their own, so they are listed separately as "how many can be built".
+ * Sparepart report). Stock-carrying items — spare parts, components, packaging
+ * and assembled bikes — are valued at quantity x unit cost (an assembled bike's
+ * unit cost already includes its assembly labor). CKD bikes carry no stock, so
+ * they are listed separately as "how many can be built from parts on hand".
  */
 export function InventoryReport({
   title,
@@ -40,15 +65,28 @@ export function InventoryReport({
   products: ReportProduct[];
   dict: Dict;
 }) {
-  // Items that hold their own stock (spareparts, bike components).
-  const stockItems = products.filter((p) => !isAssembledBike(p));
-  // Assembled bikes — no own stock, shown as buildable only.
-  const bikeItems = products.filter((p) => isAssembledBike(p));
+  const catLabel = (category?: string) => {
+    switch (category) {
+      case "COMPONENT":
+        return dict.products.categoryComponent;
+      case "PACKAGING":
+        return dict.products.categoryPackaging;
+      case "BICYCLE":
+        return dict.products.bicycle;
+      default:
+        return dict.products.sparepart;
+    }
+  };
+
+  const stockItems = products.filter((p) => !isCkdBike(p));
+  const ckdBikes = products.filter(isCkdBike);
+  const hasAssembled = stockItems.some((p) => p.assembled);
 
   const stockRows = stockItems.map((p) => ({
     id: p.id,
     sku: p.sku,
     name: p.name,
+    category: catLabel(p.category),
     quantity: Number(p.quantityOnHand),
     unitCost: Number(p.unitCost),
     stockValue: Number(p.quantityOnHand) * Number(p.unitCost),
@@ -56,7 +94,7 @@ export function InventoryReport({
   const totalUnits = stockRows.reduce((s, r) => s + r.quantity, 0);
   const totalValue = stockRows.reduce((s, r) => s + r.stockValue, 0);
 
-  const bikeRows = bikeItems.map((p) => {
+  const ckdRows = ckdBikes.map((p) => {
     const unitCost = p.components.reduce(
       (s, c) => s + Number(c.quantity) * Number(c.component.unitCost),
       0
@@ -98,6 +136,7 @@ export function InventoryReport({
           <TableRow>
             <TableHead>{dict.products.sku}</TableHead>
             <TableHead>{dict.common.name}</TableHead>
+            <TableHead>{dict.reports.invCategory}</TableHead>
             <TableHead className="text-right">{dict.common.quantity}</TableHead>
             <TableHead className="text-right">{dict.products.unitCost}</TableHead>
             <TableHead className="text-right">{dict.products.stockValue}</TableHead>
@@ -108,6 +147,7 @@ export function InventoryReport({
             <TableRow key={r.id}>
               <TableCell className="font-mono">{r.sku}</TableCell>
               <TableCell>{r.name}</TableCell>
+              <TableCell className="text-muted-foreground">{r.category}</TableCell>
               <TableCell className="text-right">{r.quantity}</TableCell>
               <TableCell className="text-right">{formatIDR(r.unitCost)}</TableCell>
               <TableCell className="text-right">{formatIDR(r.stockValue)}</TableCell>
@@ -115,7 +155,7 @@ export function InventoryReport({
           ))}
           {stockRows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={5} className="text-center text-muted-foreground">
+              <TableCell colSpan={6} className="text-center text-muted-foreground">
                 {dict.products.noProducts}
               </TableCell>
             </TableRow>
@@ -124,7 +164,7 @@ export function InventoryReport({
         {stockRows.length > 0 && (
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={2}>{dict.common.total}</TableCell>
+              <TableCell colSpan={3}>{dict.common.total}</TableCell>
               <TableCell className="text-right">{totalUnits}</TableCell>
               <TableCell />
               <TableCell className="text-right">{formatIDR(totalValue)}</TableCell>
@@ -133,9 +173,13 @@ export function InventoryReport({
         )}
       </Table>
 
-      {bikeRows.length > 0 && (
+      {hasAssembled && (
+        <p className="text-xs text-muted-foreground">{dict.reports.invAssembledNote}</p>
+      )}
+
+      {ckdRows.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-lg font-medium">Sepeda rakitan</h2>
+          <h2 className="text-lg font-medium">{dict.reports.invCkdBikes}</h2>
           <Table>
             <TableHeader>
               <TableRow>
@@ -146,7 +190,7 @@ export function InventoryReport({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {bikeRows.map((r) => (
+              {ckdRows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-mono">{r.sku}</TableCell>
                   <TableCell>{r.name}</TableCell>
