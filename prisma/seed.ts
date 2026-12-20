@@ -47,6 +47,7 @@ const CHART_OF_ACCOUNTS: {
   { code: "2250", name: "Hutang BPJS", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2260", name: "Hutang PPh 21", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2270", name: "Hutang Potongan Gaji Lainnya", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "2280", name: "Utang Komisi Perakitan (Assembly Commission Payable)", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2300", name: "Hutang Bea Cukai & Impor", type: "LIABILITY", normalBalance: "CREDIT" },
 
   { code: "3000", name: "Modal Pemilik (Owner's Equity)", type: "EQUITY", normalBalance: "CREDIT" },

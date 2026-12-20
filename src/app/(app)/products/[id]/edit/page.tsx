@@ -38,6 +38,8 @@ export default async function EditProductPage({
             componentId: pc.componentId,
             quantity: Number(pc.quantity),
           })),
+          assembled: product.assembled,
+          assemblyCommission: Number(product.assemblyCommission),
         }}
       />
       <DeleteProductDialog productId={product.id} sku={product.sku} />

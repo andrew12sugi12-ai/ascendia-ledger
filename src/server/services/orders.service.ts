@@ -25,8 +25,14 @@ export type DraftOrderInput = {
 // The underlying stock items a product draws on: a bike's components (scaled by
 // its BOM), or the product itself. Shared by reserve / release / availability.
 async function stockDrawTx(tx: Tx, productId: string, qty: Prisma.Decimal) {
+  const product = await tx.product.findUnique({
+    where: { id: productId },
+    select: { assembled: true },
+  });
   const bom = await tx.productComponent.findMany({ where: { bikeId: productId } });
-  if (bom.length > 0) {
+  // A CKD bike draws on its components; an assembled (make-to-stock) bike or a
+  // normal product draws on its own stock.
+  if (bom.length > 0 && !product?.assembled) {
     return bom.map((p) => ({
       productId: p.componentId,
       needed: qty.times(new Prisma.Decimal(p.quantity)),

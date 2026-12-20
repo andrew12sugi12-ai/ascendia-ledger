@@ -167,8 +167,14 @@ export async function recordSalesReturn(input: SalesReturnInput) {
       // stock; a returned spare part is restocked, recomputing its weighted-
       // average unit cost.
       for (const rl of returnLines) {
+        const rp = await tx.product.findUnique({
+          where: { id: rl.productId },
+          select: { assembled: true },
+        });
         const bom = await tx.productComponent.findMany({ where: { bikeId: rl.productId } });
-        if (bom.length > 0) {
+        // A returned CKD bike puts its components back; an assembled bike or a
+        // normal part is restocked on its own, recomputing weighted-avg cost.
+        if (bom.length > 0 && !rp?.assembled) {
           for (const part of bom) {
             await tx.product.update({
               where: { id: part.componentId },

@@ -35,6 +35,7 @@ import {
   Landmark,
   HandCoins,
   Building2,
+  Hammer,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
@@ -65,6 +66,7 @@ export function useNavSections({
         links: [
           { href: "/warehouse", label: t.warehouseHome, icon: Warehouse },
           { href: "/warehouse/receiving", label: t.receiving, icon: PackageCheck },
+          { href: "/warehouse/assembly", label: dict.assembly.title, icon: Hammer },
           { href: "/warehouse/deliveries", label: t.deliveries, icon: Truck },
           { href: "/warehouse/returns", label: t.warehouseReturns, icon: Undo2 },
           { href: "/warehouse/stock", label: t.stock, icon: Boxes },
@@ -111,7 +113,10 @@ export function useNavSections({
     },
     {
       label: t.inventory,
-      links: [{ href: "/products", label: t.products, icon: Package }],
+      links: [
+        { href: "/products", label: t.products, icon: Package },
+        { href: "/warehouse/assembly", label: dict.assembly.title, icon: Hammer },
+      ],
     },
     {
       label: t.transactions,

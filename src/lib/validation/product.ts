@@ -17,9 +17,14 @@ export const productSchema = z
     isActive: z.boolean(),
     openingQuantity: z.number().min(0, "Quantity must be zero or more").optional(),
     openingUnitCost: z.number().min(0, "Unit cost must be zero or more").optional(),
-    // Bill of materials. When present (non-empty) this product is an assembled
-    // bike: it carries no stock of its own and its cost is the sum of its parts.
+    // Bill of materials. When present (non-empty) this product is a bike: its
+    // BOM is either exploded at sale (CKD, assembled=false) or consumed by a
+    // Perakitan build into the bike's own stock (make-to-stock, assembled=true).
     components: z.array(productComponentSchema).optional(),
+    // Make-to-stock assembled bike: holds its own stock, built via Perakitan.
+    assembled: z.boolean().optional(),
+    // Per-unit assembly labor (commission) capitalized on each build.
+    assemblyCommission: z.number().min(0, "Commission must be zero or more").optional(),
   })
   .refine(
     (p) => {

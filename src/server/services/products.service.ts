@@ -66,9 +66,13 @@ export async function getProduct(id: string) {
 export async function createProduct(input: ProductInput, createdById: string) {
   const components = input.components ?? [];
   const isBike = components.length > 0;
-  // A bike carries no stock of its own — its value lives in its components.
-  const openingQty = isBike ? 0 : input.openingQuantity ?? 0;
-  const openingCost = isBike ? 0 : input.openingUnitCost ?? 0;
+  const assembled = input.assembled ?? false;
+  // A legacy CKD bike (BOM, not assembled) carries no stock of its own — its
+  // value lives in its components. An assembled (make-to-stock) bike DOES carry
+  // its own stock, grown by Perakitan builds, so opening stock is allowed.
+  const virtualBike = isBike && !assembled;
+  const openingQty = virtualBike ? 0 : input.openingQuantity ?? 0;
+  const openingCost = virtualBike ? 0 : input.openingUnitCost ?? 0;
   const openingValue = openingQty * openingCost;
 
   return prisma.$transaction(async (tx) => {
@@ -80,6 +84,8 @@ export async function createProduct(input: ProductInput, createdById: string) {
         category: input.category,
         unitPrice: input.unitPrice ?? 0,
         isActive: input.isActive,
+        assembled,
+        assemblyCommission: new Prisma.Decimal(input.assemblyCommission ?? 0),
         quantityOnHand: new Prisma.Decimal(openingQty),
         unitCost: new Prisma.Decimal(openingCost),
         components: {
@@ -135,6 +141,8 @@ export async function updateProduct(id: string, input: ProductInput) {
         category: input.category,
         unitPrice: input.unitPrice ?? 0,
         isActive: input.isActive,
+        assembled: input.assembled ?? false,
+        assemblyCommission: new Prisma.Decimal(input.assemblyCommission ?? 0),
         components: {
           create: components.map((c) => ({
             componentId: c.componentId,

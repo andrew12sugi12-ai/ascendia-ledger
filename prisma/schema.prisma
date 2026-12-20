@@ -49,6 +49,7 @@ enum JournalSourceType {
   LOAN_PREPAYMENT
   LOAN_PAYOFF
   LOAN_WRITE_OFF
+  ASSEMBLY
 }
 
 enum ExpenseCategory {
@@ -171,6 +172,7 @@ model User {
   createdAt      DateTime       @default(now())
   journalEntries JournalEntry[]
   auditLogs      AuditLog[]
+  assemblyOrders AssemblyOrder[] @relation("UserAssemblies")
 }
 
 model AuditLog {
@@ -245,6 +247,7 @@ model JournalEntry {
   depreciation      DepreciationEntry? @relation("DepreciationJournal")
   assetEvent        AssetEvent?        @relation("AssetEventJournal")
   loanEvent         LoanEvent?         @relation("LoanEventJournal")
+  assemblyOrder     AssemblyOrder?     @relation("AssemblyJournal")
 
   @@index([date])
 }
@@ -277,6 +280,15 @@ model Product {
   // reject, and converted to a real stock-out when the accountant approves.
   reservedQty    Decimal         @default(0) @db.Decimal(18, 3)
   isActive       Boolean         @default(true)
+  // Make-to-stock assembled bike. When true, this bike carries its OWN stock
+  // (grown by assembly / Perakitan builds) and is sold from that stock — its
+  // bill of materials is the RECIPE a build consumes, NOT exploded at sale.
+  // When false, a bike with a BOM is still the legacy "explode at sale" CKD
+  // product (sold flat-packed; its components come out of stock at sale time).
+  assembled      Boolean         @default(false)
+  // Per-unit assembly labor (commission) capitalized into an assembled bike's
+  // cost on each build. Ignored unless `assembled` is true.
+  assemblyCommission Decimal     @default(0) @db.Decimal(18, 2)
   createdAt      DateTime        @default(now())
 
   purchaseLines    PurchaseLine[]
@@ -286,6 +298,9 @@ model Product {
   // Bill of materials: a finished bike is assembled from component products.
   components  ProductComponent[] @relation("BikeComponents")   // if this is a bike: its parts
   usedInBikes ProductComponent[] @relation("ComponentOfBikes") // if this is a part: bikes using it
+
+  assembliesAsBike     AssemblyOrder[]     @relation("BikeAssemblies")        // builds that produced this bike
+  assemblyConsumption  AssemblyOrderLine[] @relation("ComponentAssemblyLines") // builds that consumed this part
 }
 
 // One line of a bike's bill of materials: "this bike needs `quantity` of this component".
@@ -299,6 +314,48 @@ model ProductComponent {
   component Product @relation("ComponentOfBikes", fields: [componentId], references: [id])
 
   @@unique([bikeId, componentId])
+  @@index([componentId])
+}
+
+// A Perakitan (assembly) build: consumes an assembled bike's BOM components from
+// stock, adds assembly labor (commission per passed unit), and produces finished
+// bike stock valued at material + labor. `quantity` is the number of units that
+// PASSED QC (only passed units are produced and earn commission); `reworkCount`
+// records units sent back at QC, for performance tracking only (no stock/GL effect).
+model AssemblyOrder {
+  id             String        @id @default(cuid())
+  number         String        @unique
+  date           DateTime
+  bikeId         String
+  bike           Product       @relation("BikeAssemblies", fields: [bikeId], references: [id])
+  quantity       Decimal       @db.Decimal(18, 3)
+  reworkCount    Int           @default(0)
+  commissionRate Decimal       @db.Decimal(18, 2) // per-unit commission snapshot
+  laborCost      Decimal       @db.Decimal(18, 2) // quantity × commissionRate (capitalized)
+  materialCost   Decimal       @db.Decimal(18, 2) // components consumed, at avg cost
+  note           String?
+  journalEntryId String?       @unique
+  journalEntry   JournalEntry? @relation("AssemblyJournal", fields: [journalEntryId], references: [id])
+  createdById    String
+  createdBy      User          @relation("UserAssemblies", fields: [createdById], references: [id])
+  createdAt      DateTime      @default(now())
+
+  lines AssemblyOrderLine[]
+
+  @@index([date])
+}
+
+// One component consumed by an assembly build (snapshot of qty + avg cost).
+model AssemblyOrderLine {
+  id              String        @id @default(cuid())
+  assemblyOrderId String
+  assemblyOrder   AssemblyOrder @relation(fields: [assemblyOrderId], references: [id], onDelete: Cascade)
+  componentId     String
+  component       Product       @relation("ComponentAssemblyLines", fields: [componentId], references: [id])
+  quantity        Decimal       @db.Decimal(18, 3) // total consumed = perBike × build qty
+  unitCost        Decimal       @db.Decimal(18, 2) // component avg cost at build time
+
+  @@index([assemblyOrderId])
   @@index([componentId])
 }
 

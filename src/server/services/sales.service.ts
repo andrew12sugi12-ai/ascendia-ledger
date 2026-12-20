@@ -32,8 +32,14 @@ export async function restoreStockForLineTx(
   productId: string,
   quantity: Prisma.Decimal
 ) {
+  const product = await tx.product.findUnique({
+    where: { id: productId },
+    select: { assembled: true },
+  });
   const bom = await tx.productComponent.findMany({ where: { bikeId: productId } });
-  if (bom.length > 0) {
+  // A CKD bike (BOM, not assembled) returns its components to stock. An
+  // assembled (make-to-stock) bike or a normal product returns its own stock.
+  if (bom.length > 0 && !product?.assembled) {
     for (const part of bom) {
       await tx.product.update({
         where: { id: part.componentId },
@@ -90,14 +96,19 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
     const requestedQty = new Prisma.Decimal(line.quantity);
     const unitPrice = new Prisma.Decimal(line.unitPrice);
 
-    // Is this product an assembled bike (has a bill of materials)?
+    // Is this a legacy CKD bike (has a BOM and is NOT make-to-stock assembled)?
+    // Assembled bikes carry their own stock and are sold like a normal product.
+    const prodFlags = await tx.product.findUnique({
+      where: { id: line.productId },
+      select: { assembled: true },
+    });
     const bom = await tx.productComponent.findMany({ where: { bikeId: line.productId } });
 
     let unitCost: Prisma.Decimal;
 
-    if (bom.length > 0) {
-      // Bike: consume each component from stock; the bike's per-unit cost is the
-      // sum of (component average cost × quantity used per bike).
+    if (bom.length > 0 && !prodFlags?.assembled) {
+      // CKD bike: consume each component from stock; the bike's per-unit cost is
+      // the sum of (component average cost × quantity used per bike).
       unitCost = new Prisma.Decimal(0);
       for (const part of bom) {
         const [comp] = await tx.$queryRaw<

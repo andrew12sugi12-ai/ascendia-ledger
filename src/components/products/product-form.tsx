@@ -54,6 +54,8 @@ export function ProductForm({
       openingQuantity: 0,
       openingUnitCost: 0,
       components: [],
+      assembled: false,
+      assemblyCommission: 0,
     },
   });
 
@@ -63,7 +65,11 @@ export function ProductForm({
   });
   const category = form.watch("category");
   const components = form.watch("components") ?? [];
+  const assembled = form.watch("assembled") ?? false;
   const isBike = category === "BICYCLE" && components.length > 0;
+  // A CKD bike (BOM, not make-to-stock) carries no stock of its own; an
+  // assembled bike and every non-bike product do.
+  const carriesStock = !isBike || assembled;
 
   async function onSubmit(values: ProductInput) {
     setIsSubmitting(true);
@@ -152,10 +158,56 @@ export function ProductForm({
           )}
         />
         {category === "BICYCLE" && (
-          <div className="space-y-3 rounded-md border p-4">
+          <div className="space-y-4 rounded-md border p-4">
+            <FormField
+              control={form.control}
+              name="assembled"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{dict.products.bikeType}</FormLabel>
+                  <Select
+                    items={{ ckd: dict.products.bikeTypeCkd, assembled: dict.products.bikeTypeAssembled }}
+                    value={field.value ? "assembled" : "ckd"}
+                    onValueChange={(value) => field.onChange(value === "assembled")}
+                  >
+                    <FormControl>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="ckd">{dict.products.bikeTypeCkd}</SelectItem>
+                      <SelectItem value="assembled">{dict.products.bikeTypeAssembled}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {assembled ? dict.products.bikeTypeAssembledHelp : dict.products.bikeTypeCkdHelp}
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {assembled && (
+              <FormField
+                control={form.control}
+                name="assemblyCommission"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{dict.products.assemblyCommission}</FormLabel>
+                    <FormControl>
+                      <CurrencyInput value={field.value ?? 0} onValueChange={(v) => field.onChange(v ?? 0)} />
+                    </FormControl>
+                    <p className="text-xs text-muted-foreground">{dict.products.assemblyCommissionHelp}</p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
             <div>
               <p className="text-sm font-medium">{dict.products.components}</p>
-              <p className="text-xs text-muted-foreground">{dict.products.componentsHelp}</p>
+              <p className="text-xs text-muted-foreground">
+                {assembled ? dict.products.recipeHelp : dict.products.componentsHelp}
+              </p>
             </div>
             {fields.map((row, index) => (
               <div key={row.id} className="flex items-end gap-2">
@@ -228,7 +280,7 @@ export function ProductForm({
             </Button>
           </div>
         )}
-        {!productId && !isBike && (
+        {!productId && carriesStock && (
           <div className="space-y-4 rounded-md border p-4">
             <div>
               <p className="text-sm font-medium">{dict.products.openingStock}</p>
