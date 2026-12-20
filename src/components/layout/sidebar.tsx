@@ -10,7 +10,7 @@ export function Sidebar({ isAdmin, role }: { isAdmin: boolean; role: string }) {
   const pathname = usePathname();
   const sections = useNavSections({ isAdmin, role });
   return (
-    <aside className="hidden w-60 shrink-0 border-r bg-muted/20 md:flex md:flex-col">
+    <aside className="hidden w-60 shrink-0 border-r bg-muted/20 md:sticky md:top-0 md:flex md:h-screen md:flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4">
         <BrandLogo className="size-9 shrink-0 text-foreground" />
         <div className="leading-tight">
