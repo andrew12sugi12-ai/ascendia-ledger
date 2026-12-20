@@ -139,7 +139,12 @@ export function ProductForm({
             <FormItem>
               <FormLabel>{dict.products.category}</FormLabel>
               <Select
-                items={{ SPAREPART: dict.products.sparepart, BICYCLE: dict.products.bicycle }}
+                items={{
+                  SPAREPART: dict.products.sparepart,
+                  COMPONENT: dict.products.categoryComponent,
+                  BICYCLE: dict.products.bicycle,
+                  PACKAGING: dict.products.categoryPackaging,
+                }}
                 value={field.value}
                 onValueChange={field.onChange}
               >
@@ -150,9 +155,12 @@ export function ProductForm({
                 </FormControl>
                 <SelectContent>
                   <SelectItem value="SPAREPART">{dict.products.sparepart}</SelectItem>
+                  <SelectItem value="COMPONENT">{dict.products.categoryComponent}</SelectItem>
                   <SelectItem value="BICYCLE">{dict.products.bicycle}</SelectItem>
+                  <SelectItem value="PACKAGING">{dict.products.categoryPackaging}</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">{dict.products.categoryHelp}</p>
               <FormMessage />
             </FormItem>
           )}

@@ -207,7 +207,11 @@ export const en = {
     category: "Category",
     selectCategory: "Select category",
     sparepart: "Spare Part",
+    categoryComponent: "Component (Box A / B)",
     bicycle: "Bicycle",
+    categoryPackaging: "Packaging",
+    categoryHelp:
+      "Spare Part: sold on its own. Component: frames & parts kits from Box A/B that assemble into bikes. Bicycle: a finished or CKD bike. Packaging: boxes & packing materials.",
     components: "Components (bill of materials)",
     componentsHelp:
       "Add the parts that make up this bike. When the bike is sold, each part is taken from stock and the bike's cost is the sum of its parts. Leave empty if this is itself a part.",
@@ -1526,7 +1530,11 @@ export const id: Dict = {
     category: "Kategori",
     selectCategory: "Pilih kategori",
     sparepart: "Sparepart",
+    categoryComponent: "Komponen (Box A / B)",
     bicycle: "Sepeda",
+    categoryPackaging: "Kemasan",
+    categoryHelp:
+      "Sparepart: dijual sendiri. Komponen: rangka & set part dari Box A/B yang dirakit jadi sepeda. Sepeda: sepeda jadi atau CKD. Kemasan: dus & bahan pengemasan.",
     components: "Komponen (bill of materials)",
     componentsHelp:
       "Tambahkan bagian-bagian penyusun sepeda ini. Saat sepeda terjual, tiap bagian diambil dari stok dan biaya sepeda = jumlah biaya bagiannya. Kosongkan jika ini sendiri adalah sebuah bagian.",

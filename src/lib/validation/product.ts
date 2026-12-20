@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const PRODUCT_CATEGORIES = ["SPAREPART", "BICYCLE"] as const;
+export const PRODUCT_CATEGORIES = ["SPAREPART", "COMPONENT", "BICYCLE", "PACKAGING"] as const;
 
 export const productComponentSchema = z.object({
   componentId: z.string().min(1, "Component is required"),

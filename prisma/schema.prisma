@@ -81,7 +81,9 @@ enum GiroStatus {
 
 enum ProductCategory {
   SPAREPART
+  COMPONENT
   BICYCLE
+  PACKAGING
 }
 
 // ---- Loans (pinjaman) ----

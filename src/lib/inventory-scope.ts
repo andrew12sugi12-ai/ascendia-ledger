@@ -23,9 +23,22 @@ export function isAssembledBike(p: ScopeProduct): boolean {
   return p.components.length > 0;
 }
 
-/** Belongs to the Bicycle (Sepeda) inventory report. */
+/** True when the product is packaging / packing material. */
+export function isPackagingItem(p: ScopeProduct): boolean {
+  return p.category === "PACKAGING";
+}
+
+/** Belongs to the Bicycle (Sepeda) inventory report. Bike parts (frames/kits),
+ * packaging consumed in assembly, and anything tagged a bike category all count
+ * as bicycle-related stock — never spareparts. */
 export function isBicycleItem(p: ScopeProduct): boolean {
-  return isBikeComponent(p) || isAssembledBike(p) || p.category === "BICYCLE";
+  return (
+    isBikeComponent(p) ||
+    isAssembledBike(p) ||
+    p.category === "BICYCLE" ||
+    p.category === "COMPONENT" ||
+    p.category === "PACKAGING"
+  );
 }
 
 /** Belongs to the Sparepart inventory report. Never a bike component. */
