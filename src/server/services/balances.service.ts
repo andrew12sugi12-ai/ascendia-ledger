@@ -119,7 +119,13 @@ export async function listSuppliersWithPayables() {
 export async function listCustomerAging() {
   const [customers, sales, receipts, returns] = await Promise.all([
     prisma.customer.findMany({
-      orderBy: { name: "asc" },
+      // Group by region: province, then city, then name. Customers with no
+      // region set sort last.
+      orderBy: [
+        { province: { sort: "asc", nulls: "last" } },
+        { city: { sort: "asc", nulls: "last" } },
+        { name: "asc" },
+      ],
       select: { id: true, name: true, phone: true, province: true, city: true, openingBalance: true },
     }),
     prisma.sale.findMany({
