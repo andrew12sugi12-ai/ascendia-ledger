@@ -207,7 +207,7 @@ export const en = {
     category: "Category",
     selectCategory: "Select category",
     sparepart: "Spare Part",
-    categoryComponent: "Component (Box A / B)",
+    categoryComponent: "Component",
     bicycle: "Bicycle",
     categoryPackaging: "Packaging",
     categoryHelp:
@@ -221,8 +221,8 @@ export const en = {
     removeComponent: "Remove component",
     buildable: "can build",
     bikeType: "Bike type",
-    bikeTypeCkd: "CKD / flat-pack (sold unassembled)",
-    bikeTypeAssembled: "Assembled (make-to-stock)",
+    bikeTypeCkd: "CKD",
+    bikeTypeAssembled: "Assembled",
     bikeTypeCkdHelp:
       "Sold unassembled: when sold, its parts come out of stock. Use this for the \u201c1 dus isi 4\u201d boxed format.",
     bikeTypeAssembledHelp:
@@ -802,7 +802,7 @@ export const en = {
     inventorySparepartTitle: "Sparepart Inventory Report",
     inventoryBicycleTitle: "Bicycle Inventory Report",
     invCategory: "Category",
-    invCkdBikes: "CKD bikes (buildable from parts)",
+    invCkdBikes: "CKD bikes",
     invAssembledNote: "Assembled bikes are valued at their finished cost (parts + assembly labor).",
     monthlyTitle: "Monthly Financial Reports",
     monthlyHint: "Pick a month to open its Income Statement, Balance Sheet, Cash Flow, and Performance report.",
@@ -1533,7 +1533,7 @@ export const id: Dict = {
     category: "Kategori",
     selectCategory: "Pilih kategori",
     sparepart: "Sparepart",
-    categoryComponent: "Komponen (Box A / B)",
+    categoryComponent: "Komponen",
     bicycle: "Sepeda",
     categoryPackaging: "Kemasan",
     categoryHelp:
@@ -1547,8 +1547,8 @@ export const id: Dict = {
     removeComponent: "Hapus komponen",
     buildable: "bisa dirakit",
     bikeType: "Tipe sepeda",
-    bikeTypeCkd: "CKD / dus (dijual belum dirakit)",
-    bikeTypeAssembled: "Rakitan (stok jadi)",
+    bikeTypeCkd: "CKD",
+    bikeTypeAssembled: "Rakitan",
     bikeTypeCkdHelp:
       "Dijual belum dirakit: saat terjual, komponennya keluar dari stok. Pakai ini untuk format \u201c1 dus isi 4\u201d.",
     bikeTypeAssembledHelp:
@@ -2112,7 +2112,7 @@ export const id: Dict = {
     inventorySparepartTitle: "Laporan Persediaan Sparepart",
     inventoryBicycleTitle: "Laporan Persediaan Sepeda",
     invCategory: "Kategori",
-    invCkdBikes: "Sepeda CKD (bisa dirakit dari part)",
+    invCkdBikes: "Sepeda CKD",
     invAssembledNote: "Sepeda rakitan dinilai pada biaya jadinya (part + upah perakitan).",
     monthlyTitle: "Laporan Keuangan Bulanan",
     monthlyHint: "Pilih bulan untuk membuka Laba Rugi, Neraca, Arus Kas, dan Laporan Kinerja.",
