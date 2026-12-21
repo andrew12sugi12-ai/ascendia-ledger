@@ -91,26 +91,31 @@ const CHART_OF_ACCOUNTS: {
 ];
 
 async function main() {
-  for (const account of CHART_OF_ACCOUNTS) {
-    await prisma.account.upsert({
-      where: { code: account.code },
-      update: {
-        name: account.name,
-        type: account.type,
-        normalBalance: account.normalBalance,
-        expenseCategory: account.expenseCategory ?? null,
-      },
-      create: {
-        code: account.code,
-        name: account.name,
-        type: account.type,
-        normalBalance: account.normalBalance,
-        expenseCategory: account.expenseCategory ?? null,
-        isLongTerm: account.isLongTerm ?? false,
-      },
-    });
+  // The chart of accounts is seeded ONLY on a brand-new (empty) database.
+  // Once accounts exist, they are owned by the user via the UI — renames and
+  // deletions must survive every future deploy, so the seed never updates or
+  // re-creates them. New accounts required by new features are added through a
+  // migration (INSERT ... ON CONFLICT DO NOTHING), which runs exactly once.
+  const accountCount = await prisma.account.count();
+  if (accountCount === 0) {
+    for (const account of CHART_OF_ACCOUNTS) {
+      await prisma.account.create({
+        data: {
+          code: account.code,
+          name: account.name,
+          type: account.type,
+          normalBalance: account.normalBalance,
+          expenseCategory: account.expenseCategory ?? null,
+          isLongTerm: account.isLongTerm ?? false,
+        },
+      });
+    }
+    console.log(`Seeded ${CHART_OF_ACCOUNTS.length} chart of accounts entries.`);
+  } else {
+    console.log(
+      `Accounts already exist (${accountCount}); leaving the chart of accounts untouched.`,
+    );
   }
-  console.log(`Seeded ${CHART_OF_ACCOUNTS.length} chart of accounts entries.`);
 
   const userCount = await prisma.user.count();
   if (userCount === 0) {
