@@ -45,3 +45,6 @@ yarn-error.log*
 next-env.d.ts
 /gh
 /uploads
+
+# Local database dumps (never commit)
+backups/
