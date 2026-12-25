@@ -122,6 +122,7 @@ export function templateNameForKind(kind: string): string | null {
     reminder: process.env.WHATSAPP_TEMPLATE_REMINDER,
     invoice: process.env.WHATSAPP_TEMPLATE_INVOICE,
     suratJalan: process.env.WHATSAPP_TEMPLATE_SURATJALAN,
+    payment: process.env.WHATSAPP_TEMPLATE_PAYMENT,
   };
   return map[kind] ?? null;
 }

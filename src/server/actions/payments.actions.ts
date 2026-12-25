@@ -11,6 +11,7 @@ import {
 } from "@/server/services/payments.service";
 import { deletePayment } from "@/server/services/deletions.service";
 import { assertPeriodOpen } from "@/server/services/period.service";
+import { sendPaymentConfirmation } from "@/server/services/notifications.service";
 
 async function requireUser() {
   const session = await auth();
@@ -32,6 +33,11 @@ export async function recordPaymentAction(input: PaymentInput) {
   const user = await requireUser();
   const parsed = paymentSchema.parse(input);
   const payment = await recordPayment({ ...parsed, createdById: user.id });
+  // Anti-skimming control: auto-confirm customer receipts to the customer over
+  // WhatsApp. Runs AFTER the payment commits and never throws, so a messaging
+  // problem can't affect the recorded payment. Inert until a payment template
+  // is configured.
+  await sendPaymentConfirmation(payment.id);
   revalidatePath("/payments");
   revalidatePath("/customers");
   revalidatePath("/suppliers");
