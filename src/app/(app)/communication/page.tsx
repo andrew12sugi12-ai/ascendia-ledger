@@ -36,7 +36,12 @@ export default async function CommunicationPage({
         <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         <p className="text-sm text-muted-foreground">{t.subtitle}</p>
       </div>
-      {role === "ADMIN" && <WhatsAppTest apiConfigured={isWhatsAppConfigured()} />}
+      {role === "ADMIN" && (
+        <WhatsAppTest
+          apiConfigured={isWhatsAppConfigured()}
+          configuredPhoneId={process.env.WHATSAPP_PHONE_NUMBER_ID ?? null}
+        />
+      )}
       <CommunicationHub
         customers={customers}
         company={dict.reports.companyName}

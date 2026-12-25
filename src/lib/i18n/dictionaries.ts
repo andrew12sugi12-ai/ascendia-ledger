@@ -1315,7 +1315,10 @@ export const en = {
     testTitle: "Test WhatsApp connection",
     testHelp:
       "Send the approved hello_world template to a number to confirm the Cloud API connection. With a test number, the recipient must be on your allowed list.",
-    testPhonePlaceholder: "Phone, e.g. 62877xxxxxxxx",
+    testPhonePlaceholder: "Recipient phone, e.g. 62877xxxxxxxx",
+    testPhoneIdPlaceholder: "Phone number ID (optional \u2014 overrides configured)",
+    testConfiguredId: "Configured phone number ID",
+    testNone: "none set",
     testSend: "Send test",
     testSent: "Test message sent \u2713",
     testNotConfigured:
@@ -2629,7 +2632,10 @@ export const id: Dict = {
     testTitle: "Tes koneksi WhatsApp",
     testHelp:
       "Kirim template hello_world yang sudah disetujui ke sebuah nomor untuk memastikan koneksi Cloud API. Dengan nomor tes, penerima harus ada di daftar nomor yang diizinkan.",
-    testPhonePlaceholder: "No. HP, mis. 62877xxxxxxxx",
+    testPhonePlaceholder: "No. HP penerima, mis. 62877xxxxxxxx",
+    testPhoneIdPlaceholder: "ID nomor WhatsApp (opsional \u2014 menimpa yang terkonfigurasi)",
+    testConfiguredId: "ID nomor WhatsApp terkonfigurasi",
+    testNone: "belum diatur",
     testSend: "Kirim tes",
     testSent: "Pesan tes terkirim \u2713",
     testNotConfigured:

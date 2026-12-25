@@ -68,14 +68,18 @@ export async function sendWhatsAppTemplate(
   toPhone: string | null,
   templateName: string,
   bodyParams: string[],
-  languageCode = "id"
+  languageCode = "id",
+  fromPhoneNumberId?: string
 ): Promise<WhatsAppSendResult> {
-  if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
+  // fromPhoneNumberId lets a caller (e.g. the admin connectivity test) override
+  // the configured number without changing env vars.
+  const phoneId = fromPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!process.env.WHATSAPP_TOKEN || !phoneId) return { ok: false, reason: "not_configured" };
   if (!toPhone) return { ok: false, reason: "no_phone" };
 
   try {
     const res = await fetch(
-      `https://graph.facebook.com/${GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`,
+      `https://graph.facebook.com/${GRAPH_VERSION}/${phoneId}/messages`,
       {
         method: "POST",
         headers: {

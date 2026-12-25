@@ -8,12 +8,20 @@ import { Input } from "@/components/ui/input";
 import { sendWhatsAppTestAction } from "@/server/actions/communication.actions";
 
 // Admin-only "Test WhatsApp" card: sends the approved hello_world template to a
-// number to confirm the Cloud API connection. Shows Meta's real error when it
-// fails, so setup problems are self-explanatory.
-export function WhatsAppTest({ apiConfigured }: { apiConfigured: boolean }) {
+// number to confirm the Cloud API connection. Shows the currently configured
+// phone number ID (so a wrong value is obvious), lets the admin override it for
+// a one-off test, and surfaces Meta's real error when a send fails.
+export function WhatsAppTest({
+  apiConfigured,
+  configuredPhoneId,
+}: {
+  apiConfigured: boolean;
+  configuredPhoneId: string | null;
+}) {
   const { dict } = useI18n();
   const t = dict.communication;
   const [phone, setPhone] = useState("");
+  const [phoneId, setPhoneId] = useState("");
   const [sending, setSending] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
 
@@ -23,7 +31,7 @@ export function WhatsAppTest({ apiConfigured }: { apiConfigured: boolean }) {
     setSending(true);
     setLastError(null);
     try {
-      const res = await sendWhatsAppTestAction(to);
+      const res = await sendWhatsAppTestAction(to, phoneId.trim() || undefined);
       if (res.ok) {
         toast.success(t.testSent);
       } else if (res.reason === "not_configured") {
@@ -34,7 +42,6 @@ export function WhatsAppTest({ apiConfigured }: { apiConfigured: boolean }) {
       } else if (res.reason === "not_authorized") {
         toast.error(dict.common.somethingWentWrong);
       } else {
-        // Surface Meta's actual error so setup issues are debuggable.
         const msg = res.message ?? t.sendFailed;
         toast.error(msg);
         setLastError(msg);
@@ -50,21 +57,33 @@ export function WhatsAppTest({ apiConfigured }: { apiConfigured: boolean }) {
     <div className="rounded-lg border bg-card p-4">
       <h2 className="text-sm font-semibold">{t.testTitle}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{t.testHelp}</p>
+
+      <p className="mt-2 text-xs text-muted-foreground">
+        {t.testConfiguredId}:{" "}
+        <span className="font-mono">{configuredPhoneId || t.testNone}</span>
+      </p>
       {!apiConfigured && (
-        <p className="mt-2 text-xs font-medium text-amber-600">{t.testNotConfigured}</p>
+        <p className="mt-1 text-xs font-medium text-amber-600">{t.testNotConfigured}</p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+
+      <div className="mt-3 grid gap-2 sm:max-w-md">
         <Input
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder={t.testPhonePlaceholder}
           inputMode="numeric"
-          className="max-w-xs"
         />
-        <Button onClick={send} disabled={sending || !phone.trim()}>
+        <Input
+          value={phoneId}
+          onChange={(e) => setPhoneId(e.target.value)}
+          placeholder={t.testPhoneIdPlaceholder}
+          inputMode="numeric"
+        />
+        <Button onClick={send} disabled={sending || !phone.trim()} className="justify-self-start">
           {sending ? dict.common.loading : t.testSend}
         </Button>
       </div>
+
       {lastError && (
         <p className="mt-2 break-words text-xs text-destructive">{lastError}</p>
       )}

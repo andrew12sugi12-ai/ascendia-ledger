@@ -110,7 +110,8 @@ export async function sendWhatsAppMessageAction(input: {
 // work end to end, and surfaces Meta's real error message when it doesn't —
 // useful for setup and for demonstrating the integration during Meta review.
 export async function sendWhatsAppTestAction(
-  toPhone: string
+  toPhone: string,
+  phoneNumberIdOverride?: string
 ): Promise<
   | { ok: true; messageId: string | null }
   | { ok: false; reason: "not_configured" | "no_phone" | "api_error" | "not_authorized"; message?: string }
@@ -121,11 +122,15 @@ export async function sendWhatsAppTestAction(
     return { ok: false, reason: "not_authorized" };
   }
 
-  if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
+  const override = phoneNumberIdOverride?.trim() || undefined;
+  // Needs a token always; the number may come from the override or the env var.
+  if (!process.env.WHATSAPP_TOKEN || !(override || process.env.WHATSAPP_PHONE_NUMBER_ID)) {
+    return { ok: false, reason: "not_configured" };
+  }
   const to = waPhone(toPhone);
   if (!to) return { ok: false, reason: "no_phone" };
 
-  const result = await sendWhatsAppTemplate(to, "hello_world", [], "en_US");
+  const result = await sendWhatsAppTemplate(to, "hello_world", [], "en_US", override);
   if (result.ok) return { ok: true, messageId: result.messageId };
   return result;
 }
