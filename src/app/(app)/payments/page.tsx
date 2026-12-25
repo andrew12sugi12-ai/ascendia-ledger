@@ -75,6 +75,15 @@ export default async function PaymentsPage() {
               <TableCell className="text-right">{formatIDR(p.amount)}</TableCell>
               <TableCell className="text-right">
                 <div className="flex items-center justify-end gap-2">
+                  {p.type === "CUSTOMER_RECEIPT" && (
+                    <LinkButton
+                      href={`/payments/${p.id}/kwitansi`}
+                      variant="outline"
+                      size="xs"
+                    >
+                      {dict.reports.openKwitansi}
+                    </LinkButton>
+                  )}
                   {p.giroStatus === "PENDING" && <GiroPaymentActions paymentId={p.id} />}
                   {canManage && (
                     <ConfirmDeleteButton

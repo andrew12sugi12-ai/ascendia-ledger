@@ -209,6 +209,14 @@ export async function listPayments() {
   });
 }
 
+// A single payment with the parties, for the printable kwitansi (receipt).
+export async function getPaymentForReceipt(id: string) {
+  return prisma.payment.findUnique({
+    where: { id },
+    include: { customer: true, supplier: true, account: true },
+  });
+}
+
 // Pending giros due to clear within `days`, for an alert panel.
 export async function getPendingGiros() {
   return prisma.payment.findMany({

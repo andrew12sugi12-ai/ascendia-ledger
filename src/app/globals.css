@@ -156,10 +156,39 @@
    removes the browser's injected header/footer (date, URL, page number); the
    document's real margins come from the printed content's own padding
    (main → print:p-[14mm]). */
+/* Carbon copies (rangkap). A document renders once per copy. "Single" mode
+   shows one clean copy (for screen + sending online as PDF); "rangkap" mode
+   shows/prints every labeled copy, one per A4 page. */
+.carbon-single .doc-copy[data-index]:not([data-index="0"]) {
+  display: none;
+}
+.carbon-single .doc-copy-badge {
+  display: none;
+}
+@media screen {
+  .carbon-rangkap .doc-copy:not(:last-child) {
+    border-bottom: 1px dashed #cbd5e1;
+    padding-bottom: 2.5rem;
+  }
+}
+
 @media print {
   @page {
     margin: 0;
     size: A4;
+  }
+  /* One A4 page per copy, with its own margins. :has() lets us drop the
+     outer <main> padding only when printing a rangkap set. */
+  main:has(.carbon-rangkap) {
+    padding: 0 !important;
+  }
+  .carbon-rangkap .doc-copy {
+    box-sizing: border-box;
+    padding: 14mm;
+    break-after: page;
+  }
+  .carbon-rangkap .doc-copy:last-child {
+    break-after: auto;
   }
   html,
   body {

@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import { getDeliveryNoteForPrint } from "@/server/services/warehouse.service";
-import { PrintButton } from "@/components/warehouse/print-button";
 import { Letterhead } from "@/components/layout/letterhead";
+import { CarbonCopies } from "@/components/layout/carbon-copies";
+import { DocumentCopy } from "@/components/layout/document-copy";
 
 function fmtQty(n: number) {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
@@ -20,8 +21,15 @@ export default async function SuratJalanPrintPage({
   if (!note) notFound();
 
   const sale = note.sale;
+  const r = dict.reports;
 
-  return (
+  const copies = [
+    { per: r.forCustomer, original: true },
+    { per: r.forArchive, original: false },
+    { per: r.forWarehouse, original: false },
+  ];
+
+  const body = (
     <div className="mx-auto max-w-3xl space-y-6 p-2 text-sm print:p-0">
       <Letterhead
         companyName={dict.reports.companyName}
@@ -106,10 +114,26 @@ export default async function SuratJalanPrintPage({
           </div>
         ))}
       </div>
-
-      <div className="print:hidden">
-        <PrintButton label={t.print} />
-      </div>
     </div>
+  );
+
+  return (
+    <CarbonCopies
+      copyCount={copies.length}
+      cetakLabel={r.cetak}
+      cetakRangkapLabel={r.cetakRangkap}
+    >
+      {copies.map((c, i) => (
+        <DocumentCopy
+          key={i}
+          index={i}
+          label={`${r.lembar} ${i + 1}/${copies.length} · ${c.per}${
+            c.original ? ` (${r.copyOriginal})` : ""
+          }`}
+        >
+          {body}
+        </DocumentCopy>
+      ))}
+    </CarbonCopies>
   );
 }

@@ -4,8 +4,9 @@ import { getSale } from "@/server/services/sales.service";
 import { formatIDR } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { COMPANY_TAX, ppnDpp, formatNpwp } from "@/lib/company";
-import { PrintButton } from "@/components/reports/print-button";
 import { Letterhead } from "@/components/layout/letterhead";
+import { CarbonCopies } from "@/components/layout/carbon-copies";
+import { DocumentCopy } from "@/components/layout/document-copy";
 import {
   Table,
   TableBody,
@@ -32,12 +33,13 @@ export default async function SaleInvoicePage({
   const fmtDate = (d: Date | null) =>
     d ? d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—";
 
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-end print:hidden">
-        <PrintButton />
-      </div>
+  const copies = [
+    { per: dict.reports.forBuyer, original: true },
+    { per: dict.reports.forArchive, original: false },
+  ];
 
+  const body = (
+    <div className="space-y-6">
       <Letterhead
         companyName={dict.reports.companyName}
         address={dict.reports.companyAddress}
@@ -164,5 +166,25 @@ export default async function SaleInvoicePage({
         </div>
       </div>
     </div>
+  );
+
+  return (
+    <CarbonCopies
+      copyCount={copies.length}
+      cetakLabel={dict.reports.cetak}
+      cetakRangkapLabel={dict.reports.cetakRangkap}
+    >
+      {copies.map((c, i) => (
+        <DocumentCopy
+          key={i}
+          index={i}
+          label={`${dict.reports.lembar} ${i + 1}/${copies.length} · ${c.per}${
+            c.original ? ` (${dict.reports.copyOriginal})` : ""
+          }`}
+        >
+          {body}
+        </DocumentCopy>
+      ))}
+    </CarbonCopies>
   );
 }
