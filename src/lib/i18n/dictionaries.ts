@@ -936,6 +936,7 @@ export const en = {
     financingActivities: "Financing Activities",
     loanProceeds: "Loan proceeds received",
     loanRepayments: "Loan repayments",
+    ownerCapital: "Owner capital (injection / drawings)",
     netFinancing: "Net Cash from Financing",
   },
   catalog: {
@@ -2308,6 +2309,7 @@ export const id: Dict = {
     financingActivities: "Aktivitas Pendanaan",
     loanProceeds: "Penerimaan pinjaman",
     loanRepayments: "Pembayaran pinjaman",
+    ownerCapital: "Modal pemilik (setoran / penarikan)",
     netFinancing: "Kas Bersih dari Pendanaan",
   },
   catalog: {

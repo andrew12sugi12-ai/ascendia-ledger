@@ -176,6 +176,9 @@ export async function addCashFlowSheet(wb: ExcelJS.Workbook, company: string, st
     { kind: "sec", label: "ARUS KAS DARI PENDANAAN" },
     { kind: "ln", label: "Penerimaan Pinjaman", val: d.loanProceeds },
     { kind: "ln", label: "Pembayaran Pinjaman", val: d.loanRepayments },
+    ...(d.ownerCapital !== 0
+      ? ([{ kind: "ln", label: "Modal Pemilik (setoran/penarikan)", val: d.ownerCapital }] as Rows)
+      : ([] as Rows)),
     { kind: "tot", label: "Kas Bersih dari Pendanaan", val: d.netFinancing },
     { kind: "tot", label: "Kenaikan (Penurunan) Kas", val: d.netChange },
     { kind: "dbl", label: "SALDO KAS AKHIR", val: d.closingBalance },

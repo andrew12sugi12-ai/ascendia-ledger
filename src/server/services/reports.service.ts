@@ -439,7 +439,11 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     // Financing
     loanProceeds: 0, // LOAN_DISBURSEMENT (in)
     loanRepayments: 0, // LOAN_PAYMENT / PREPAYMENT / PAYOFF (out)
+    ownerCapital: 0, // manual entries whose counterpart is EQUITY (capital in / drawings out)
   };
+  // Manual/unclassified cash lines held aside so we can inspect each entry's
+  // counterpart account and route capital (EQUITY) movements to Financing.
+  const unclassified: { entryId: string; net: number }[] = [];
 
   for (const line of cashLines) {
     const net = Number(line.debit) - Number(line.credit);
@@ -488,9 +492,47 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
       case "LOAN_PAYOFF":
         buckets.loanRepayments += net;
         break;
-      // MANUAL / ADJUSTMENT / ASSEMBLY / non-cash types that still touched cash
+      // MANUAL / ADJUSTMENT / ASSEMBLY / non-cash types that still touched cash.
+      // Held aside; classified below by their counterpart account.
       default:
-        buckets.otherMovements += net;
+        unclassified.push({ entryId: line.journalEntry.id, net });
+    }
+  }
+
+  // Resolve manual cash movements by their counterpart: if the entry's largest
+  // non-cash line is an EQUITY account, it's owner capital (injection / drawing)
+  // → Financing. Everything else stays as an operating "other movement". This is
+  // how future capital injections classify correctly — just book them against an
+  // equity (Modal) account.
+  if (unclassified.length > 0) {
+    const entryIds = [...new Set(unclassified.map((u) => u.entryId))];
+    const entries = await prisma.journalEntry.findMany({
+      where: { id: { in: entryIds } },
+      select: {
+        id: true,
+        lines: {
+          select: {
+            debit: true,
+            credit: true,
+            account: { select: { type: true, code: true } },
+          },
+        },
+      },
+    });
+    const equityEntry = new Set<string>();
+    for (const e of entries) {
+      // Non-cash counterpart lines (cash accounts are ASSET with code "10…").
+      const counter = e.lines.filter((l) => !l.account.code.startsWith("10"));
+      if (counter.length === 0) continue;
+      // Pick the dominant counterpart by absolute amount.
+      const dom = counter.reduce((a, b) =>
+        Math.abs(Number(b.debit) - Number(b.credit)) > Math.abs(Number(a.debit) - Number(a.credit)) ? b : a
+      );
+      if (dom.account.type === AccountType.EQUITY) equityEntry.add(e.id);
+    }
+    for (const u of unclassified) {
+      if (equityEntry.has(u.entryId)) buckets.ownerCapital += u.net;
+      else buckets.otherMovements += u.net;
     }
   }
 
@@ -502,7 +544,7 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     buckets.expensePayments +
     buckets.otherMovements;
   const netInvesting = buckets.assetPurchases + buckets.assetSales;
-  const netFinancing = buckets.loanProceeds + buckets.loanRepayments;
+  const netFinancing = buckets.loanProceeds + buckets.loanRepayments + buckets.ownerCapital;
   const netChange = netOperating + netInvesting + netFinancing;
   const closingBalance = openingBalance + netChange;
 

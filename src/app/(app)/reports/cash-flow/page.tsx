@@ -108,6 +108,7 @@ export default async function CashFlowPage({
           </h2>
           <Row label={t.loanProceeds} amount={flow.loanProceeds} />
           <Row label={t.loanRepayments} amount={flow.loanRepayments} />
+          {flow.ownerCapital !== 0 && <Row label={t.ownerCapital} amount={flow.ownerCapital} />}
           <div className="flex justify-between border-t pt-2 text-sm font-semibold">
             <span>{t.netFinancing}</span>
             <span className={flow.netFinancing < 0 ? "text-destructive" : ""}>
