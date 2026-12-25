@@ -9,7 +9,7 @@
 // Until both are set, isWhatsAppConfigured() is false and the app falls back to
 // manual send (copy / wa.me link).
 
-const GRAPH_VERSION = "v21.0";
+const GRAPH_VERSION = "v25.0";
 
 export function isWhatsAppConfigured(): boolean {
   return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
