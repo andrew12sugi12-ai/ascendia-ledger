@@ -13,6 +13,7 @@ import {
   sendWhatsAppText,
   sendWhatsAppTemplate,
   templateNameForKind,
+  whatsAppProvider,
 } from "@/lib/whatsapp";
 import { waPhone } from "@/lib/phone";
 
@@ -105,10 +106,14 @@ export async function sendWhatsAppMessageAction(input: {
   return result;
 }
 
-// Admin-only connectivity check: send the always-approved `hello_world`
-// template (no variables) to a number. Confirms the Cloud API token + number
-// work end to end, and surfaces Meta's real error message when it doesn't —
-// useful for setup and for demonstrating the integration during Meta review.
+// Admin-only connectivity check. Confirms the active provider's credentials
+// work end to end and surfaces the provider's real error message when they
+// don't — useful for setup and for demonstrating the integration during review.
+//
+// - Twilio / Gupshup: sends a plain text body. On Twilio's sandbox this works
+//   once the recipient has joined; on either, free-form text works inside the
+//   24h customer-service window (no approved template required).
+// - Meta: sends the always-approved `hello_world` template (no variables).
 export async function sendWhatsAppTestAction(
   toPhone: string,
   phoneNumberIdOverride?: string
@@ -122,15 +127,21 @@ export async function sendWhatsAppTestAction(
     return { ok: false, reason: "not_authorized" };
   }
 
-  const override = phoneNumberIdOverride?.trim() || undefined;
-  // Needs a token always; the number may come from the override or the env var.
-  if (!process.env.WHATSAPP_TOKEN || !(override || process.env.WHATSAPP_PHONE_NUMBER_ID)) {
-    return { ok: false, reason: "not_configured" };
-  }
   const to = waPhone(toPhone);
   if (!to) return { ok: false, reason: "no_phone" };
 
-  const result = await sendWhatsAppTemplate(to, "hello_world", [], "en_US", override);
-  if (result.ok) return { ok: true, messageId: result.messageId };
-  return result;
+  if (whatsAppProvider() === "twilio" || whatsAppProvider() === "gupshup") {
+    if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
+    return await sendWhatsAppText(
+      to,
+      "✅ Tes koneksi WhatsApp dari Ascendia ERP berhasil."
+    );
+  }
+
+  const override = phoneNumberIdOverride?.trim() || undefined;
+  // Meta needs a token always; the number may come from the override or env var.
+  if (!process.env.WHATSAPP_TOKEN || !(override || process.env.WHATSAPP_PHONE_NUMBER_ID)) {
+    return { ok: false, reason: "not_configured" };
+  }
+  return await sendWhatsAppTemplate(to, "hello_world", [], "en_US", override);
 }

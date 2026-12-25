@@ -7,16 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { sendWhatsAppTestAction } from "@/server/actions/communication.actions";
 
-// Admin-only "Test WhatsApp" card: sends the approved hello_world template to a
-// number to confirm the Cloud API connection. Shows the currently configured
-// phone number ID (so a wrong value is obvious), lets the admin override it for
-// a one-off test, and surfaces Meta's real error when a send fails.
+// Admin-only "Test WhatsApp" card: confirms the active provider's connection by
+// sending a test message. Shows which provider is active and the configured
+// sender (so a wrong value is obvious), and surfaces the provider's real error
+// when a send fails. The Meta-only phone-number-ID override is hidden on Twilio.
 export function WhatsAppTest({
   apiConfigured,
-  configuredPhoneId,
+  provider,
+  configuredSender,
 }: {
   apiConfigured: boolean;
-  configuredPhoneId: string | null;
+  provider: "meta" | "twilio" | "gupshup";
+  configuredSender: string | null;
 }) {
   const { dict } = useI18n();
   const t = dict.communication;
@@ -59,8 +61,11 @@ export function WhatsAppTest({
       <p className="mt-1 text-xs text-muted-foreground">{t.testHelp}</p>
 
       <p className="mt-2 text-xs text-muted-foreground">
+        {t.testProvider}: <span className="font-mono uppercase">{provider}</span>
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
         {t.testConfiguredId}:{" "}
-        <span className="font-mono">{configuredPhoneId || t.testNone}</span>
+        <span className="font-mono">{configuredSender || t.testNone}</span>
       </p>
       {!apiConfigured && (
         <p className="mt-1 text-xs font-medium text-amber-600">{t.testNotConfigured}</p>
@@ -73,12 +78,14 @@ export function WhatsAppTest({
           placeholder={t.testPhonePlaceholder}
           inputMode="numeric"
         />
-        <Input
-          value={phoneId}
-          onChange={(e) => setPhoneId(e.target.value)}
-          placeholder={t.testPhoneIdPlaceholder}
-          inputMode="numeric"
-        />
+        {provider === "meta" && (
+          <Input
+            value={phoneId}
+            onChange={(e) => setPhoneId(e.target.value)}
+            placeholder={t.testPhoneIdPlaceholder}
+            inputMode="numeric"
+          />
+        )}
         <Button onClick={send} disabled={sending || !phone.trim()} className="justify-self-start">
           {sending ? dict.common.loading : t.testSend}
         </Button>

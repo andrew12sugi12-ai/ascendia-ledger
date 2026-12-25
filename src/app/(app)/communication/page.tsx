@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getDict } from "@/lib/i18n/server";
 import { listCustomerArSummary } from "@/server/services/balances.service";
-import { isWhatsAppConfigured } from "@/lib/whatsapp";
+import { isWhatsAppConfigured, whatsAppProvider } from "@/lib/whatsapp";
 import { CommunicationHub } from "@/components/communication/communication-hub";
 import { WhatsAppTest } from "@/components/communication/whatsapp-test";
 
@@ -39,7 +39,14 @@ export default async function CommunicationPage({
       {role === "ADMIN" && (
         <WhatsAppTest
           apiConfigured={isWhatsAppConfigured()}
-          configuredPhoneId={process.env.WHATSAPP_PHONE_NUMBER_ID ?? null}
+          provider={whatsAppProvider()}
+          configuredSender={
+            whatsAppProvider() === "twilio"
+              ? process.env.TWILIO_WHATSAPP_FROM ?? null
+              : whatsAppProvider() === "gupshup"
+                ? process.env.GUPSHUP_SOURCE ?? null
+                : process.env.WHATSAPP_PHONE_NUMBER_ID ?? null
+          }
         />
       )}
       <CommunicationHub
