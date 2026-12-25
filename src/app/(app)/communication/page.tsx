@@ -26,8 +26,10 @@ export default async function CommunicationPage({
     phone: r.phone,
     receivable: r.receivable,
     pastDue: r.pastDue,
+    dueSoon: r.dueSoon,
     daysOverdue: r.daysOverdue,
     oldestDue: r.oldestDueDate ? r.oldestDueDate.toLocaleDateString("id-ID") : null,
+    nearestDue: r.nearestDueDate ? r.nearestDueDate.toLocaleDateString("id-ID") : null,
   }));
 
   return (

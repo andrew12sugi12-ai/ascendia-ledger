@@ -2,11 +2,24 @@ import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import { getDeliveryNoteForPrint } from "@/server/services/warehouse.service";
 import { Letterhead } from "@/components/layout/letterhead";
-import { CarbonCopies } from "@/components/layout/carbon-copies";
-import { DocumentCopy } from "@/components/layout/document-copy";
+import { PrintButton } from "@/components/warehouse/print-button";
+import { LinkButton } from "@/components/ui/link-button";
 
 function fmtQty(n: number) {
   return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
+}
+
+// The <title> becomes the default filename when the browser saves the page as
+// PDF, so name the file after the surat jalan's unique number.
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const note = await getDeliveryNoteForPrint(id);
+  const code = note?.number || id.slice(0, 8).toUpperCase();
+  return { title: `SuratJalan-${code.replace(/[^\w.-]+/g, "-")}` };
 }
 
 export default async function SuratJalanPrintPage({
@@ -21,16 +34,15 @@ export default async function SuratJalanPrintPage({
   if (!note) notFound();
 
   const sale = note.sale;
-  const r = dict.reports;
 
-  const copies = [
-    { per: r.forCustomer, original: true },
-    { per: r.forArchive, original: false },
-    { per: r.forWarehouse, original: false },
-  ];
-
-  const body = (
+  return (
     <div className="mx-auto max-w-3xl space-y-6 p-2 text-sm print:p-0">
+      <div className="flex justify-end gap-2 print:hidden">
+        <LinkButton href={`/warehouse/deliveries/${id}/form`} variant="outline">
+          {dict.reports.formVersion}
+        </LinkButton>
+        <PrintButton label={t.print} />
+      </div>
       <Letterhead
         companyName={dict.reports.companyName}
         address={dict.reports.companyAddress}
@@ -115,25 +127,5 @@ export default async function SuratJalanPrintPage({
         ))}
       </div>
     </div>
-  );
-
-  return (
-    <CarbonCopies
-      copyCount={copies.length}
-      cetakLabel={r.cetak}
-      cetakRangkapLabel={r.cetakRangkap}
-    >
-      {copies.map((c, i) => (
-        <DocumentCopy
-          key={i}
-          index={i}
-          label={`${r.lembar} ${i + 1}/${copies.length} · ${c.per}${
-            c.original ? ` (${r.copyOriginal})` : ""
-          }`}
-        >
-          {body}
-        </DocumentCopy>
-      ))}
-    </CarbonCopies>
   );
 }

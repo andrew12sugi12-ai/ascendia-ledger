@@ -870,7 +870,11 @@ export const en = {
     methodGiro: "Giro",
     methodCek: "Cheque",
     paymentPurposeFallback: "Payment / settlement",
+    openInvoice: "Invoice",
     openKwitansi: "Receipt (Kwitansi)",
+    openStatement: "Statement (Surat Tagihan)",
+    formVersion: "Continuous form (9.5×5.5, rangkap)",
+    a4Version: "A4 version",
     dpp: "Tax base (DPP)",
     downloadPdf: "Download PDF",
     exportInvoice: "Export Invoice (PDF)",
@@ -1348,9 +1352,13 @@ export const en = {
     testSent: "Test message sent \u2713",
     testNotConfigured:
       "WhatsApp not configured \u2014 set the active provider's credentials.",
-    // Templates. Placeholders: {name} {amount} {days} {due} {company} {inv} {date} {sj}
+    // Templates. Placeholders: {name} {amount} {total} {payNow} {days} {due} {nearestDue} {company} {inv} {date} {sj}
+    // reminderTemplate: used when there is money to pay now (overdue + due within 7 days).
+    // reminderNoDue: fallback when nothing is due yet (outstanding is all future-dated).
     reminderTemplate:
-      "Dear {name}, this is a reminder that your bill of {amount} is {days} days past due (since {due}). Please arrange payment at your earliest convenience. Thank you. — {company}",
+      "Dear {name}, the amount due for payment is {payNow} (due by {nearestDue}). Your total outstanding balance is {total}.",
+    reminderNoDue:
+      "Dear {name}, your total outstanding balance is {total}, with the next invoice due on {nearestDue}.",
     invoiceTemplate:
       "Dear {name}, here is sales invoice No. {inv} dated {date} for {amount}. Kindly process payment within terms. Thank you. — {company}",
     suratJalanTemplate:
@@ -2216,7 +2224,11 @@ export const id: Dict = {
     methodGiro: "Giro",
     methodCek: "Cek",
     paymentPurposeFallback: "Pembayaran / pelunasan",
+    openInvoice: "Faktur",
     openKwitansi: "Kwitansi",
+    openStatement: "Surat Tagihan",
+    formVersion: "Form Continuous (9.5×5.5, rangkap)",
+    a4Version: "Versi A4",
     dpp: "Dasar Pengenaan Pajak (DPP)",
     downloadPdf: "Unduh PDF",
     exportInvoice: "Ekspor Faktur (PDF)",
@@ -2690,9 +2702,13 @@ export const id: Dict = {
     testSent: "Pesan tes terkirim \u2713",
     testNotConfigured:
       "WhatsApp belum dikonfigurasi \u2014 atur kredensial penyedia yang aktif.",
-    // Template. Placeholder: {name} {amount} {days} {due} {company} {inv} {date} {sj}
+    // Template. Placeholder: {name} {amount} {total} {payNow} {days} {due} {nearestDue} {company} {inv} {date} {sj}
+    // reminderTemplate: dipakai bila ada yang perlu dibayar sekarang (tunggakan + jatuh tempo dalam 7 hari).
+    // reminderNoDue: cadangan bila belum ada yang jatuh tempo (tagihan semuanya bertempo mendatang).
     reminderTemplate:
-      "Yth. {name}, kami ingatkan tagihan Anda sebesar {amount} telah jatuh tempo {days} hari (sejak {due}). Mohon segera melakukan pembayaran. Terima kasih. — {company}",
+      "Yth. {name}, jumlah yang perlu dibayar sebesar {payNow} (paling lambat {nearestDue}). Total tagihan Anda saat ini {total}.",
+    reminderNoDue:
+      "Yth. {name}, total tagihan Anda saat ini {total}, jatuh tempo terdekat {nearestDue}.",
     invoiceTemplate:
       "Yth. {name}, berikut faktur penjualan No. {inv} tanggal {date} sebesar {amount}. Mohon diproses pembayarannya sesuai tempo. Terima kasih. — {company}",
     suratJalanTemplate:

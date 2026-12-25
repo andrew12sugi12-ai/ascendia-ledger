@@ -6,6 +6,7 @@ import {
   templateNameForKind,
 } from "@/lib/whatsapp";
 import { waPhone } from "@/lib/phone";
+import { docPdfUrl } from "@/lib/doc-token";
 
 const idMoney = new Intl.NumberFormat("id-ID");
 const idDate = new Intl.DateTimeFormat("id-ID", {
@@ -53,11 +54,22 @@ export async function sendPaymentConfirmation(paymentId: string): Promise<void> 
     const date = idDate.format(payment.date);
     const invoice = payment.reference || payment.instrumentNumber || "pelunasan";
 
+    // Attach the official Kwitansi PDF via a signed, expiring public link, so
+    // the customer receives the receipt document itself (the template must be
+    // created with a DOCUMENT header). No link (e.g. no APP_BASE_URL) → sent
+    // without an attachment.
+    const docLink = docPdfUrl("kwitansi", payment.id);
+    const code = (payment.reference || payment.id.slice(0, 8).toUpperCase()).replace(
+      /[^\w.-]+/g,
+      "-",
+    );
     const result = await sendWhatsAppTemplate(
       to,
       templateName,
       [name, amount, date, invoice],
       "id",
+      undefined,
+      docLink ? { link: docLink, filename: `Kwitansi-${code}.pdf` } : undefined,
     );
 
     // Record the outbound message so the confirmation shows in the customer's

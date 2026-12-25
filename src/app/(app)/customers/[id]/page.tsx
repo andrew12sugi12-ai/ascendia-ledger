@@ -52,6 +52,9 @@ export default async function CustomerDetailPage({
           >
             {dict.payments.recordPayment}
           </LinkButton>
+          <LinkButton href={`/customers/${customer.id}/statement`} variant="outline">
+            {dict.reports.openStatement}
+          </LinkButton>
           <LinkButton href={`/customers/${customer.id}/edit`} variant="outline">
             {dict.common.edit}
           </LinkButton>
@@ -117,6 +120,7 @@ export default async function CustomerDetailPage({
               <TableHead>{dict.common.reference}</TableHead>
               <TableHead>{dict.contacts.billedTo}</TableHead>
               <TableHead className="text-right">{dict.common.total}</TableHead>
+              <TableHead className="text-right">{dict.common.actions}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -142,11 +146,16 @@ export default async function CustomerDetailPage({
                   {s.paymentAccount.code} — {s.paymentAccount.name}
                 </TableCell>
                 <TableCell className="text-right">{formatIDR(s.totalAmount)}</TableCell>
+                <TableCell className="text-right">
+                  <LinkButton href={`/sales/${s.id}/invoice`} variant="outline" size="xs">
+                    {dict.reports.openInvoice}
+                  </LinkButton>
+                </TableCell>
               </TableRow>
             ))}
             {sales.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground">
+                <TableCell colSpan={6} className="text-center text-muted-foreground">
                   {dict.contacts.noSalesYet}
                 </TableCell>
               </TableRow>
@@ -164,6 +173,7 @@ export default async function CustomerDetailPage({
               <TableHead>{dict.common.reference}</TableHead>
               <TableHead>{dict.contacts.intoAccount}</TableHead>
               <TableHead className="text-right">{dict.common.amount}</TableHead>
+              <TableHead className="text-right">{dict.common.actions}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -175,11 +185,16 @@ export default async function CustomerDetailPage({
                   {p.account.code} — {p.account.name}
                 </TableCell>
                 <TableCell className="text-right">{formatIDR(p.amount)}</TableCell>
+                <TableCell className="text-right">
+                  <LinkButton href={`/payments/${p.id}/kwitansi`} variant="outline" size="xs">
+                    {dict.reports.openKwitansi}
+                  </LinkButton>
+                </TableCell>
               </TableRow>
             ))}
             {payments.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-muted-foreground">
+                <TableCell colSpan={5} className="text-center text-muted-foreground">
                   {dict.contacts.noPaymentsYet}
                 </TableCell>
               </TableRow>

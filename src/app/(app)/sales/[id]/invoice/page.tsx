@@ -5,8 +5,8 @@ import { formatIDR } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { COMPANY_TAX, ppnDpp, formatNpwp } from "@/lib/company";
 import { Letterhead } from "@/components/layout/letterhead";
-import { CarbonCopies } from "@/components/layout/carbon-copies";
-import { DocumentCopy } from "@/components/layout/document-copy";
+import { PrintButton } from "@/components/reports/print-button";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
   TableBody,
@@ -16,6 +16,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+
+// The <title> becomes the default filename when the browser saves the page as
+// PDF, so name the file after the invoice's unique code.
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const sale = await getSale(id);
+  const code = sale?.reference || id.slice(0, 8).toUpperCase();
+  return { title: `Faktur-${code.replace(/[^\w.-]+/g, "-")}` };
+}
 
 export default async function SaleInvoicePage({
   params,
@@ -33,13 +46,15 @@ export default async function SaleInvoicePage({
   const fmtDate = (d: Date | null) =>
     d ? d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" }) : "—";
 
-  const copies = [
-    { per: dict.reports.forBuyer, original: true },
-    { per: dict.reports.forArchive, original: false },
-  ];
-
-  const body = (
+  return (
     <div className="space-y-6">
+      <div className="flex justify-end gap-2 print:hidden">
+        <LinkButton href={`/sales/${id}/invoice/form`} variant="outline">
+          {dict.reports.formVersion}
+        </LinkButton>
+        <PrintButton />
+      </div>
+
       <Letterhead
         companyName={dict.reports.companyName}
         address={dict.reports.companyAddress}
@@ -166,25 +181,5 @@ export default async function SaleInvoicePage({
         </div>
       </div>
     </div>
-  );
-
-  return (
-    <CarbonCopies
-      copyCount={copies.length}
-      cetakLabel={dict.reports.cetak}
-      cetakRangkapLabel={dict.reports.cetakRangkap}
-    >
-      {copies.map((c, i) => (
-        <DocumentCopy
-          key={i}
-          index={i}
-          label={`${dict.reports.lembar} ${i + 1}/${copies.length} · ${c.per}${
-            c.original ? ` (${dict.reports.copyOriginal})` : ""
-          }`}
-        >
-          {body}
-        </DocumentCopy>
-      ))}
-    </CarbonCopies>
   );
 }

@@ -19,14 +19,18 @@ export function CarbonCopies({
   copyCount,
   cetakLabel,
   cetakRangkapLabel,
+  paper = "form",
   children,
 }: {
   copyCount: number;
   cetakLabel: string;
   cetakRangkapLabel: string;
+  /** "form" prints on 9.5in x 5.5in continuous paper (the default — only the
+   *  continuous-form documents use this component). */
+  paper?: "a4" | "form";
   children: ReactNode;
 }) {
-  const [mode, setMode] = useState<"single" | "rangkap">("single");
+  const [mode, setMode] = useState<"single" | "rangkap">("rangkap");
 
   function print(next: "single" | "rangkap") {
     // Apply the mode class synchronously so the print dialog sees the right
@@ -35,8 +39,12 @@ export function CarbonCopies({
     window.print();
   }
 
+  const rootClass =
+    (mode === "single" ? "carbon-single" : "carbon-rangkap") +
+    (paper === "form" ? " carbon-form" : "");
+
   return (
-    <div className={mode === "single" ? "carbon-single" : "carbon-rangkap"}>
+    <div className={rootClass}>
       <div className="no-print mb-4 flex flex-wrap justify-end gap-2 print:hidden">
         <Button type="button" variant="outline" onClick={() => print("single")}>
           <Printer className="mr-2 size-4" />

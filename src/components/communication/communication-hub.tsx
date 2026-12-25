@@ -41,8 +41,10 @@ type Cust = {
   phone: string | null;
   receivable: number;
   pastDue: number;
+  dueSoon: number;
   daysOverdue: number;
   oldestDue: string | null;
+  nearestDue: string | null;
 };
 type Doc = {
   saleId: string;
@@ -97,8 +99,11 @@ export function CommunicationHub({
     const base: Record<string, string> = {
       "{name}": selected?.name ?? "",
       "{amount}": formatIDR(selected?.pastDue || selected?.receivable || 0),
+      "{total}": formatIDR(selected?.receivable ?? 0),
+      "{payNow}": formatIDR((selected?.pastDue ?? 0) + (selected?.dueSoon ?? 0)),
       "{days}": String(selected?.daysOverdue ?? 0),
       "{due}": selected?.oldestDue ?? "-",
+      "{nearestDue}": selected?.nearestDue ?? "-",
       "{company}": company,
       ...extra,
     };
@@ -110,7 +115,10 @@ export function CommunicationHub({
   function genMessage(nextTab: Tab, nextDocId: string, dlist: Doc[] | null) {
     if (!selected) return "";
     if (nextTab === "free") return "";
-    if (nextTab === "reminder") return fill(t.reminderTemplate);
+    if (nextTab === "reminder") {
+      const payNow = (selected.pastDue || 0) + (selected.dueSoon || 0);
+      return fill(payNow > 0 ? t.reminderTemplate : t.reminderNoDue);
+    }
     const doc = (dlist ?? []).find((d) => d.saleId === nextDocId);
     if (!doc) return "";
     if (nextTab === "invoice")
@@ -182,8 +190,11 @@ export function CommunicationHub({
     const base: Record<string, string> = {
       "{name}": c.name,
       "{amount}": formatIDR(c.pastDue || c.receivable || 0),
+      "{total}": formatIDR(c.receivable || 0),
+      "{payNow}": formatIDR((c.pastDue || 0) + (c.dueSoon || 0)),
       "{days}": String(c.daysOverdue),
       "{due}": c.oldestDue ?? "-",
+      "{nearestDue}": c.nearestDue ?? "-",
       "{company}": company,
     };
     const apply = (tpl: string, extra: Record<string, string> = {}) => {
@@ -191,7 +202,10 @@ export function CommunicationHub({
       for (const [k, v] of Object.entries({ ...base, ...extra })) out = out.split(k).join(v);
       return out;
     };
-    if (nextTab === "reminder") return apply(t.reminderTemplate);
+    if (nextTab === "reminder") {
+      const payNow = (c.pastDue || 0) + (c.dueSoon || 0);
+      return apply(payNow > 0 ? t.reminderTemplate : t.reminderNoDue);
+    }
     const doc = (dlist ?? []).find((d) => d.saleId === nextDocId);
     if (!doc) return "";
     if (nextTab === "invoice")
@@ -223,7 +237,12 @@ export function CommunicationHub({
   async function sendDirect() {
     if (!selected) return;
     setSending(true);
-    const res = await sendWhatsAppMessageAction({ customerId: selected.id, message, kind: tab });
+    const res = await sendWhatsAppMessageAction({
+      customerId: selected.id,
+      message,
+      kind: tab,
+      docId: docId || undefined,
+    });
     setSending(false);
     if (res.ok) {
       toast.success(t.sent);

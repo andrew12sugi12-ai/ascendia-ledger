@@ -5,10 +5,23 @@ import { formatIDR, toNumber } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { PaymentType, PaymentMethod } from "@/generated/prisma";
 import { Letterhead } from "@/components/layout/letterhead";
-import { CarbonCopies } from "@/components/layout/carbon-copies";
-import { DocumentCopy } from "@/components/layout/document-copy";
+import { PrintButton } from "@/components/reports/print-button";
+import { LinkButton } from "@/components/ui/link-button";
 
 const CITY = "Semarang";
+
+// The <title> becomes the default filename when the browser saves the page as
+// PDF, so name the file after the kwitansi's unique code.
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const payment = await getPaymentForReceipt(id);
+  const code = payment?.reference || id.slice(0, 8).toUpperCase();
+  return { title: `Kwitansi-${code.replace(/[^\w.-]+/g, "-")}` };
+}
 
 export default async function KwitansiPage({
   params,
@@ -48,11 +61,6 @@ export default async function KwitansiPage({
     if (payment.instrumentBank) method += ` — ${payment.instrumentBank}`;
   }
 
-  const copies = [
-    { per: r.forPayer, original: true },
-    { per: r.forArchive, original: false },
-  ];
-
   const row = (label: string, value: string, italic = false) => (
     <div className="flex gap-3 py-1.5">
       <span className="w-40 shrink-0 text-muted-foreground">{label}</span>
@@ -63,8 +71,15 @@ export default async function KwitansiPage({
     </div>
   );
 
-  const body = (
+  return (
     <div className="space-y-5 text-sm">
+      <div className="flex justify-end gap-2 print:hidden">
+        <LinkButton href={`/payments/${id}/kwitansi/form`} variant="outline">
+          {r.formVersion}
+        </LinkButton>
+        <PrintButton />
+      </div>
+
       <Letterhead
         companyName={r.companyName}
         address={r.companyAddress}
@@ -106,25 +121,5 @@ export default async function KwitansiPage({
         <p className="text-[10px] text-muted-foreground">{r.materaiNote}</p>
       )}
     </div>
-  );
-
-  return (
-    <CarbonCopies
-      copyCount={copies.length}
-      cetakLabel={r.cetak}
-      cetakRangkapLabel={r.cetakRangkap}
-    >
-      {copies.map((c, i) => (
-        <DocumentCopy
-          key={i}
-          index={i}
-          label={`${r.lembar} ${i + 1}/${copies.length} · ${c.per}${
-            c.original ? ` (${r.copyOriginal})` : ""
-          }`}
-        >
-          {body}
-        </DocumentCopy>
-      ))}
-    </CarbonCopies>
   );
 }

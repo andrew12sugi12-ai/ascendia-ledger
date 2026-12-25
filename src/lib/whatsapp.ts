@@ -239,7 +239,11 @@ export async function sendWhatsAppTemplate(
   templateName: string,
   bodyParams: string[],
   languageCode = "id",
-  fromPhoneNumberId?: string
+  fromPhoneNumberId?: string,
+  // When the template was created with a DOCUMENT header, pass a public https
+  // link to the PDF (e.g. a signed /api/doc/... link) to attach it. Meta only;
+  // ignored by the Twilio/Gupshup fallbacks.
+  headerDocument?: { link: string; filename?: string }
 ): Promise<WhatsAppSendResult> {
   if (!toPhone) return { ok: false, reason: "no_phone" };
 
@@ -292,14 +296,34 @@ export async function sendWhatsAppTemplate(
           template: {
             name: templateName,
             language: { code: languageCode },
-            components: bodyParams.length
-              ? [
-                  {
-                    type: "body",
-                    parameters: bodyParams.map((text) => ({ type: "text", text })),
-                  },
-                ]
-              : [],
+            components: [
+              ...(headerDocument
+                ? [
+                    {
+                      type: "header",
+                      parameters: [
+                        {
+                          type: "document",
+                          document: {
+                            link: headerDocument.link,
+                            ...(headerDocument.filename
+                              ? { filename: headerDocument.filename }
+                              : {}),
+                          },
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+              ...(bodyParams.length
+                ? [
+                    {
+                      type: "body",
+                      parameters: bodyParams.map((text) => ({ type: "text", text })),
+                    },
+                  ]
+                : []),
+            ],
           },
         }),
       }

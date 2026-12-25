@@ -16,6 +16,7 @@ import {
   whatsAppProvider,
 } from "@/lib/whatsapp";
 import { waPhone } from "@/lib/phone";
+import { docPdfUrl } from "@/lib/doc-token";
 
 const ROLES = ["ADMIN", "BOOKKEEPER", "SALESMAN"];
 
@@ -54,10 +55,16 @@ export async function getConversationAction(
 
 // Send via the Cloud API and log the message to the conversation. Returns
 // not_configured until the env vars are set (UI then falls back to manual).
+const plainIDR = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
+const idDate = (d: Date) =>
+  d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+const safeCode = (s: string) => s.replace(/[^\w.-]+/g, "-");
+
 export async function sendWhatsAppMessageAction(input: {
   customerId: string;
   message: string;
   kind?: string;
+  docId?: string;
 }): Promise<
   | { ok: true; messageId: string | null }
   | { ok: false; reason: "not_configured" | "no_phone" | "api_error" | "not_authorized"; message?: string }
@@ -82,8 +89,58 @@ export async function sendWhatsAppMessageAction(input: {
 
   const kind = input.kind ?? "free";
   const templateName = templateNameForKind(kind);
+
+  // Build the template's positional variables and the attached PDF to match the
+  // approved Meta templates (see docs/whatsapp-templates.md). Each template
+  // carries its document via a signed, expiring link, so it must be created
+  // with a DOCUMENT header. `params` defaults to the composed text as a single
+  // {{1}} (reminder wrapper); `body` is also the free-text fallback when no
+  // template is configured (in-window sends).
+  let params: string[] = [body];
+  let headerDoc: { link: string; filename: string } | undefined;
+
+  if (kind === "reminder") {
+    // pengingat_pembayaran: {{1}} = composed pay-now text + attached Surat Tagihan.
+    const link = docPdfUrl("statement", input.customerId);
+    if (link) headerDoc = { link, filename: "Surat-Tagihan.pdf" };
+  } else if ((kind === "invoice" || kind === "suratJalan") && input.docId) {
+    const sale = await prisma.sale.findUnique({
+      where: { id: input.docId },
+      select: {
+        reference: true,
+        date: true,
+        dueDate: true,
+        totalAmount: true,
+        ppnAmount: true,
+        customer: { select: { name: true } },
+        deliveryNotes: { select: { id: true, number: true }, orderBy: { date: "desc" }, take: 1 },
+      },
+    });
+    if (sale) {
+      const name = sale.customer.name;
+      const invoiceNo = sale.reference || input.docId.slice(0, 8).toUpperCase();
+      if (kind === "invoice") {
+        // pemberitahuan_invoice: {{1}} name, {{2}} invoice no, {{3}} amount (no "Rp"), {{4}} due date.
+        const amount = plainIDR.format(Number(sale.totalAmount) + Number(sale.ppnAmount));
+        const due = sale.dueDate ? idDate(sale.dueDate) : "-";
+        params = [name, invoiceNo, amount, due];
+        const link = docPdfUrl("invoice", input.docId);
+        if (link) headerDoc = { link, filename: `Faktur-${safeCode(invoiceNo)}.pdf` };
+      } else {
+        // pemberitahuan_pengiriman: {{1}} name, {{2}} surat jalan no, {{3}} date.
+        const delivery = sale.deliveryNotes[0];
+        const sjNo = delivery?.number ?? invoiceNo;
+        params = [name, sjNo, idDate(sale.date)];
+        if (delivery) {
+          const link = docPdfUrl("suratjalan", delivery.id);
+          if (link) headerDoc = { link, filename: `SuratJalan-${safeCode(sjNo)}.pdf` };
+        }
+      }
+    }
+  }
+
   const result = templateName
-    ? await sendWhatsAppTemplate(to, templateName, [body])
+    ? await sendWhatsAppTemplate(to, templateName, params, "id", undefined, headerDoc)
     : await sendWhatsAppText(to, body);
 
   // Log the outbound message either way (sent or failed) so the thread is a

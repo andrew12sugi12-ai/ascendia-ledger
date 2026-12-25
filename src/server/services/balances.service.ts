@@ -267,8 +267,10 @@ export type CustomerArSummary = {
   name: string;
   phone: string | null;
   receivable: number; // total outstanding (past due + not yet due)
-  pastDue: number;
+  pastDue: number; // open amount whose due date has already passed
+  dueSoon: number; // open amount due within the next 7 days (not yet past due)
   oldestDueDate: Date | null;
+  nearestDueDate: Date | null; // earliest due date among open invoices (the nearest deadline)
   daysOverdue: number;
 };
 
@@ -319,19 +321,27 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
     });
     let remainingCredit = creditByCust.get(c.id) ?? 0;
     let pastDue = 0;
+    let dueSoon = 0;
     let receivable = 0;
     let oldestDueDate: Date | null = null;
+    let nearestDueDate: Date | null = null;
+    const soonCutoff = now + 7 * DAY;
     for (const d of sorted) {
       const applied = Math.min(d.amount, remainingCredit);
       remainingCredit -= applied;
       const open = Math.round((d.amount - applied) * 100) / 100;
       if (open <= 0) continue;
       receivable += open;
+      // Track the earliest real due date among still-open invoices (the nearest deadline).
+      if (d.due && (!nearestDueDate || d.due.getTime() < nearestDueDate.getTime())) nearestDueDate = d.due;
       const isPastDue = d.due ? d.due.getTime() < now : true;
       if (isPastDue) {
         pastDue += open;
         const due = d.due ?? new Date(0);
         if (!oldestDueDate || due.getTime() < oldestDueDate.getTime()) oldestDueDate = due;
+      } else if (d.due && d.due.getTime() <= soonCutoff) {
+        // Not yet past due, but falls due within the next 7 days.
+        dueSoon += open;
       }
     }
     return {
@@ -340,7 +350,9 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
       phone: c.phone,
       receivable: Math.round(receivable * 100) / 100,
       pastDue: Math.round(pastDue * 100) / 100,
+      dueSoon: Math.round(dueSoon * 100) / 100,
       oldestDueDate,
+      nearestDueDate,
       daysOverdue: oldestDueDate ? Math.floor((now - oldestDueDate.getTime()) / DAY) : 0,
     };
   });

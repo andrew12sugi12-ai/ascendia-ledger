@@ -156,9 +156,10 @@
    removes the browser's injected header/footer (date, URL, page number); the
    document's real margins come from the printed content's own padding
    (main → print:p-[14mm]). */
-/* Carbon copies (rangkap). A document renders once per copy. "Single" mode
-   shows one clean copy (for screen + sending online as PDF); "rangkap" mode
-   shows/prints every labeled copy, one per A4 page. */
+/* Carbon copies (rangkap) — used only by the compact 9.5in x 5.5in
+   continuous-form documents (the ".../form" routes). The A4 documents are
+   separate pages for online proof and do NOT use these classes. "Single" shows
+   one slip; "rangkap" shows/prints every labeled copy. */
 .carbon-single .doc-copy[data-index]:not([data-index="0"]) {
   display: none;
 }
@@ -177,17 +178,25 @@
     margin: 0;
     size: A4;
   }
-  /* One A4 page per copy, with its own margins. :has() lets us drop the
-     outer <main> padding only when printing a rangkap set. */
-  main:has(.carbon-rangkap) {
+  /* The continuous-form documents print on 9.5in x 5.5in paper (named page,
+     applied to every copy via .carbon-form). */
+  @page form95 {
+    margin: 0;
+    size: 9.5in 5.5in;
+  }
+  /* :has() lets us drop the outer <main> padding only for a continuous-form
+     document, so each form's margins come from the copy's own padding. */
+  main:has(.carbon-form) {
     padding: 0 !important;
   }
-  .carbon-rangkap .doc-copy {
+  .carbon-form .doc-copy {
+    page: form95;
     box-sizing: border-box;
-    padding: 14mm;
+    /* 0.5in sides clear the tractor-feed sprocket strips that get torn off. */
+    padding: 0.25in 0.5in;
     break-after: page;
   }
-  .carbon-rangkap .doc-copy:last-child {
+  .carbon-form .doc-copy:last-child {
     break-after: auto;
   }
   html,
