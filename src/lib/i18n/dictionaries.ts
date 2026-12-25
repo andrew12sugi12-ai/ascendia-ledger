@@ -1312,6 +1312,14 @@ export const en = {
     noMessages: "No messages yet.",
     failed: "failed",
     chat: "Chat",
+    testTitle: "Test WhatsApp connection",
+    testHelp:
+      "Send the approved hello_world template to a number to confirm the Cloud API connection. With a test number, the recipient must be on your allowed list.",
+    testPhonePlaceholder: "Phone, e.g. 62877xxxxxxxx",
+    testSend: "Send test",
+    testSent: "Test message sent \u2713",
+    testNotConfigured:
+      "WhatsApp not configured \u2014 set WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID.",
     // Templates. Placeholders: {name} {amount} {days} {due} {company} {inv} {date} {sj}
     reminderTemplate:
       "Dear {name}, this is a reminder that your bill of {amount} is {days} days past due (since {due}). Please arrange payment at your earliest convenience. Thank you. — {company}",
@@ -2618,6 +2626,14 @@ export const id: Dict = {
     noMessages: "Belum ada pesan.",
     failed: "gagal",
     chat: "Chat",
+    testTitle: "Tes koneksi WhatsApp",
+    testHelp:
+      "Kirim template hello_world yang sudah disetujui ke sebuah nomor untuk memastikan koneksi Cloud API. Dengan nomor tes, penerima harus ada di daftar nomor yang diizinkan.",
+    testPhonePlaceholder: "No. HP, mis. 62877xxxxxxxx",
+    testSend: "Kirim tes",
+    testSent: "Pesan tes terkirim \u2713",
+    testNotConfigured:
+      "WhatsApp belum dikonfigurasi \u2014 atur WHATSAPP_TOKEN dan WHATSAPP_PHONE_NUMBER_ID.",
     // Template. Placeholder: {name} {amount} {days} {due} {company} {inv} {date} {sj}
     reminderTemplate:
       "Yth. {name}, kami ingatkan tagihan Anda sebesar {amount} telah jatuh tempo {days} hari (sejak {due}). Mohon segera melakukan pembayaran. Terima kasih. — {company}",

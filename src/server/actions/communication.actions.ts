@@ -104,3 +104,28 @@ export async function sendWhatsAppMessageAction(input: {
   if (result.ok) return { ok: true, messageId: result.messageId };
   return result;
 }
+
+// Admin-only connectivity check: send the always-approved `hello_world`
+// template (no variables) to a number. Confirms the Cloud API token + number
+// work end to end, and surfaces Meta's real error message when it doesn't —
+// useful for setup and for demonstrating the integration during Meta review.
+export async function sendWhatsAppTestAction(
+  toPhone: string
+): Promise<
+  | { ok: true; messageId: string | null }
+  | { ok: false; reason: "not_configured" | "no_phone" | "api_error" | "not_authorized"; message?: string }
+> {
+  try {
+    await requireRole(["ADMIN"]);
+  } catch {
+    return { ok: false, reason: "not_authorized" };
+  }
+
+  if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
+  const to = waPhone(toPhone);
+  if (!to) return { ok: false, reason: "no_phone" };
+
+  const result = await sendWhatsAppTemplate(to, "hello_world", [], "en_US");
+  if (result.ok) return { ok: true, messageId: result.messageId };
+  return result;
+}

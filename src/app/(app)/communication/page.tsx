@@ -4,6 +4,7 @@ import { getDict } from "@/lib/i18n/server";
 import { listCustomerArSummary } from "@/server/services/balances.service";
 import { isWhatsAppConfigured } from "@/lib/whatsapp";
 import { CommunicationHub } from "@/components/communication/communication-hub";
+import { WhatsAppTest } from "@/components/communication/whatsapp-test";
 
 export default async function CommunicationPage({
   searchParams,
@@ -35,6 +36,7 @@ export default async function CommunicationPage({
         <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         <p className="text-sm text-muted-foreground">{t.subtitle}</p>
       </div>
+      {role === "ADMIN" && <WhatsAppTest apiConfigured={isWhatsAppConfigured()} />}
       <CommunicationHub
         customers={customers}
         company={dict.reports.companyName}
