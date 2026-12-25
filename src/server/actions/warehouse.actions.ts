@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import * as warehouse from "@/server/services/warehouse.service";
+import { sendDeliveryNotice } from "@/server/services/notifications.service";
 
 // Warehouse work is done by WAREHOUSE staff; ADMIN can do everything too.
 async function requireWarehouse() {
@@ -31,6 +32,9 @@ export async function createSuratJalanAction(
 ) {
   const user = await requireWarehouse();
   const note = await warehouse.createDeliveryNote(saleId, user.id, opts);
+  // Best-effort: send the Surat Jalan to the customer as the goods are dispatched.
+  // Never blocks the warehouse flow (inert until a template is configured).
+  await sendDeliveryNotice(note.id, user.id);
   revalidatePath("/warehouse/deliveries");
   revalidatePath("/warehouse");
   return { id: note.id, number: note.number };

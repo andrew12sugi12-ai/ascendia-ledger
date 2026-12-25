@@ -9,6 +9,7 @@ import {
   approveOrder,
   rejectOrder,
 } from "@/server/services/orders.service";
+import { sendInvoiceNotice } from "@/server/services/notifications.service";
 
 async function requireRole(roles: string[]) {
   const session = await auth();
@@ -70,6 +71,9 @@ export async function approveOrderAction(saleId: string): Promise<OrderResult> {
     console.error("approveOrderAction failed", err);
     return { ok: false, message: "Could not approve the order." };
   }
+  // Best-effort: send the Faktur to the customer now that the order is approved.
+  // Never blocks or fails the approval (inert until a template is configured).
+  await sendInvoiceNotice(saleId, user.id);
   revalidatePath("/approvals");
   revalidatePath("/sales");
   revalidatePath("/warehouse/deliveries");
