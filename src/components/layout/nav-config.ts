@@ -88,6 +88,7 @@ export function useNavSections({
         links: [
           { href: "/salesman", label: t.salesmanHome, icon: Receipt },
           { href: "/salesman/customers", label: dict.myToko.title, icon: Users },
+          { href: "/salesman/stock", label: t.stockCatalog, icon: Boxes },
           { href: "/salesman/expenses", label: dict.expenseReq.title, icon: Wallet },
           { href: "/communication", label: t.communication, icon: MessageCircle },
         ],
@@ -153,7 +154,10 @@ export function useNavSections({
       label: t.reports,
       links: [
         { href: "/reports/analytics", label: t.analytics, icon: BarChart3 },
-        { href: "/reports/monthly", label: t.monthlyReports, icon: CalendarRange },
+        // Monthly reports are hidden from bookkeepers (also blocked at the route).
+        ...(role !== "BOOKKEEPER"
+          ? [{ href: "/reports/monthly", label: t.monthlyReports, icon: CalendarRange }]
+          : []),
         { href: "/reports/trial-balance", label: t.trialBalance, icon: Scale },
         { href: "/reports/income-statement", label: t.incomeStatement, icon: TrendingUp },
         { href: "/reports/balance-sheet", label: t.balanceSheet, icon: FileSpreadsheet },

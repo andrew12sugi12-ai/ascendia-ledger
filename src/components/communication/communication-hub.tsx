@@ -62,11 +62,13 @@ export function CommunicationHub({
   company,
   apiConfigured,
   initialCustomerId = null,
+  canSend = true,
 }: {
   customers: Cust[];
   company: string;
   apiConfigured: boolean;
   initialCustomerId?: string | null;
+  canSend?: boolean;
 }) {
   const { dict } = useI18n();
   const t = dict.communication;
@@ -423,6 +425,9 @@ export function CommunicationHub({
               </div>
             </div>
 
+            {/* Composer + send controls — accounting roles only; salesmen view only */}
+            {canSend && (
+              <>
             {/* Message-type tabs */}
             <div className="flex flex-wrap gap-2">
               {tabs.map((tb) => {
@@ -511,6 +516,8 @@ export function CommunicationHub({
                 <span className="ml-auto text-xs text-muted-foreground">{t.apiNotConnected}</span>
               )}
             </div>
+              </>
+            )}
           </div>
         )}
       </div>

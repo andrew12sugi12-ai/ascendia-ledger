@@ -77,6 +77,9 @@ export default async function CashFlowPage({
           <Row label={t.purchasePayments} amount={flow.purchasePayments} />
           <Row label={t.supplierPayments} amount={flow.supplierPayments} />
           <Row label={t.expensePayments} amount={flow.expensePayments} />
+          {flow.otherMovements !== 0 && (
+            <Row label={t.otherMovements} amount={flow.otherMovements} />
+          )}
           <div className="flex justify-between border-t pt-2 text-sm font-semibold">
             <span>{t.netOperating}</span>
             <span className={flow.netOperating < 0 ? "text-destructive" : ""}>
@@ -86,7 +89,31 @@ export default async function CashFlowPage({
         </section>
 
         <section className="space-y-1.5">
-          <Row label={t.otherMovements} amount={flow.otherMovements} />
+          <h2 className="text-sm font-medium text-muted-foreground">
+            {t.investingActivities}
+          </h2>
+          <Row label={t.assetPurchases} amount={flow.assetPurchases} />
+          <Row label={t.assetSales} amount={flow.assetSales} />
+          <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+            <span>{t.netInvesting}</span>
+            <span className={flow.netInvesting < 0 ? "text-destructive" : ""}>
+              {formatIDR(flow.netInvesting)}
+            </span>
+          </div>
+        </section>
+
+        <section className="space-y-1.5">
+          <h2 className="text-sm font-medium text-muted-foreground">
+            {t.financingActivities}
+          </h2>
+          <Row label={t.loanProceeds} amount={flow.loanProceeds} />
+          <Row label={t.loanRepayments} amount={flow.loanRepayments} />
+          <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+            <span>{t.netFinancing}</span>
+            <span className={flow.netFinancing < 0 ? "text-destructive" : ""}>
+              {formatIDR(flow.netFinancing)}
+            </span>
+          </div>
         </section>
 
         <Separator />

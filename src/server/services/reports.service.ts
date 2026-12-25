@@ -426,12 +426,19 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
 
   let openingBalance = 0;
   const buckets = {
+    // Operating
     salesReceipts: 0, // cash sales (SALE_REVENUE hitting cash)
     customerReceipts: 0, // pelunasan piutang in
     supplierPayments: 0, // pelunasan hutang out
-    purchasePayments: 0, // cash purchases out
-    expensePayments: 0, // biaya out
-    otherMovements: 0, // manual journal entries touching cash
+    purchasePayments: 0, // cash purchases + landed cost out
+    expensePayments: 0, // biaya + payroll out
+    otherMovements: 0, // manual/adjustment journal entries touching cash
+    // Investing
+    assetPurchases: 0, // ASSET_ACQUISITION + ASSET_IMPROVEMENT (out)
+    assetSales: 0, // ASSET_DISPOSAL (in)
+    // Financing
+    loanProceeds: 0, // LOAN_DISBURSEMENT (in)
+    loanRepayments: 0, // LOAN_PAYMENT / PREPAYMENT / PAYOFF (out)
   };
 
   for (const line of cashLines) {
@@ -445,7 +452,11 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     if (date > endDate) continue;
 
     switch (line.journalEntry.sourceType) {
+      // ── Operating ──
       case "SALE_REVENUE":
+        buckets.salesReceipts += net;
+        break;
+      case "SALE_RETURN": // refund out reduces sales receipts
         buckets.salesReceipts += net;
         break;
       case "PAYMENT":
@@ -453,11 +464,31 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
         else buckets.supplierPayments += net;
         break;
       case "PURCHASE":
+      case "LANDED_COST":
         buckets.purchasePayments += net;
         break;
       case "EXPENSE":
+      case "PAYROLL":
         buckets.expensePayments += net;
         break;
+      // ── Investing ──
+      case "ASSET_ACQUISITION":
+      case "ASSET_IMPROVEMENT":
+        buckets.assetPurchases += net;
+        break;
+      case "ASSET_DISPOSAL":
+        buckets.assetSales += net;
+        break;
+      // ── Financing ──
+      case "LOAN_DISBURSEMENT":
+        buckets.loanProceeds += net;
+        break;
+      case "LOAN_PAYMENT":
+      case "LOAN_PREPAYMENT":
+      case "LOAN_PAYOFF":
+        buckets.loanRepayments += net;
+        break;
+      // MANUAL / ADJUSTMENT / ASSEMBLY / non-cash types that still touched cash
       default:
         buckets.otherMovements += net;
     }
@@ -468,8 +499,11 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     buckets.customerReceipts +
     buckets.supplierPayments +
     buckets.purchasePayments +
-    buckets.expensePayments;
-  const netChange = netOperating + buckets.otherMovements;
+    buckets.expensePayments +
+    buckets.otherMovements;
+  const netInvesting = buckets.assetPurchases + buckets.assetSales;
+  const netFinancing = buckets.loanProceeds + buckets.loanRepayments;
+  const netChange = netOperating + netInvesting + netFinancing;
   const closingBalance = openingBalance + netChange;
 
   // Closing balance per rekening for the supporting schedule.
@@ -495,6 +529,8 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     openingBalance,
     ...buckets,
     netOperating,
+    netInvesting,
+    netFinancing,
     netChange,
     closingBalance,
     closingByAccount,

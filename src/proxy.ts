@@ -42,6 +42,16 @@ export default auth((req) => {
     return NextResponse.redirect(new URL("/salesman", req.nextUrl.origin));
   }
 
+  // Bookkeepers have full accounting access EXCEPT the monthly reports, which are
+  // walled off at the route (not just hidden in the nav).
+  if (
+    isLoggedIn &&
+    role === "BOOKKEEPER" &&
+    (pathname === "/reports/monthly" || pathname.startsWith("/reports/monthly/"))
+  ) {
+    return NextResponse.redirect(new URL("/dashboard", req.nextUrl.origin));
+  }
+
   return NextResponse.next();
 });
 

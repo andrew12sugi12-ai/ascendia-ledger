@@ -56,6 +56,7 @@ export default async function CommunicationPage({
         company={dict.reports.companyName}
         apiConfigured={isWhatsAppConfigured()}
         initialCustomerId={initialCustomerId ?? null}
+        canSend={role !== "SALESMAN"}
       />
     </div>
   );

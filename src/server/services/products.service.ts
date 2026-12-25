@@ -34,6 +34,44 @@ export async function listSellableProducts() {
   });
 }
 
+// Read-only stock view for SALESMAN: what we currently have available to sell,
+// with the selling price (no cost / valuation). `available` = on-hand − reserved,
+// from the same product.quantityOnHand field the warehouse and bookkeeper use.
+export async function listSalesmanStock(search?: string) {
+  const q = search?.trim();
+  const products = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      ...(q
+        ? {
+            OR: [
+              { sku: { contains: q, mode: "insensitive" } },
+              { name: { contains: q, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    },
+    orderBy: [{ category: "asc" }, { sku: "asc" }],
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      category: true,
+      quantityOnHand: true,
+      reservedQty: true,
+      unitPrice: true,
+    },
+  });
+  return products.map((p) => ({
+    id: p.id,
+    sku: p.sku,
+    name: p.name,
+    category: p.category,
+    available: Number(p.quantityOnHand) - Number(p.reservedQty),
+    unitPrice: Number(p.unitPrice),
+  }));
+}
+
 // For the PURCHASE picker: everything that carries its own stock — spare parts
 // and bike components — but NOT bikes (bikes are assembled, never bought).
 export async function listStockableProducts() {

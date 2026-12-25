@@ -164,10 +164,19 @@ export async function addCashFlowSheet(wb: ExcelJS.Workbook, company: string, st
     { kind: "ln", label: "Penerimaan dari Pelanggan", val: d.customerReceipts },
     { kind: "ln", label: "Pembayaran ke Pemasok", val: d.supplierPayments },
     { kind: "ln", label: "Pembayaran Pembelian", val: d.purchasePayments },
-    { kind: "ln", label: "Pembayaran Beban Operasi", val: d.expensePayments },
+    { kind: "ln", label: "Pembayaran Beban & Gaji", val: d.expensePayments },
+    ...(d.otherMovements !== 0
+      ? ([{ kind: "ln", label: "Mutasi Lain (jurnal manual)", val: d.otherMovements }] as Rows)
+      : ([] as Rows)),
     { kind: "tot", label: "Kas Bersih dari Operasi", val: d.netOperating },
-    { kind: "sec", label: "ARUS KAS LAINNYA" },
-    { kind: "ln", label: "Mutasi Lain (jurnal manual)", val: d.otherMovements },
+    { kind: "sec", label: "ARUS KAS DARI INVESTASI" },
+    { kind: "ln", label: "Pembelian Aset Tetap", val: d.assetPurchases },
+    { kind: "ln", label: "Hasil Penjualan Aset", val: d.assetSales },
+    { kind: "tot", label: "Kas Bersih dari Investasi", val: d.netInvesting },
+    { kind: "sec", label: "ARUS KAS DARI PENDANAAN" },
+    { kind: "ln", label: "Penerimaan Pinjaman", val: d.loanProceeds },
+    { kind: "ln", label: "Pembayaran Pinjaman", val: d.loanRepayments },
+    { kind: "tot", label: "Kas Bersih dari Pendanaan", val: d.netFinancing },
     { kind: "tot", label: "Kenaikan (Penurunan) Kas", val: d.netChange },
     { kind: "dbl", label: "SALDO KAS AKHIR", val: d.closingBalance },
   ];

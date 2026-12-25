@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
 import { getDict } from "@/lib/i18n/server";
 import { TrendingUp, FileSpreadsheet, ArrowLeftRight, BarChart3, Receipt } from "lucide-react";
 import { reportYearMonth, isoFromLocalDate } from "@/lib/report-dates";
@@ -7,6 +9,11 @@ import { ExcelButton } from "@/components/reports/excel-button";
 const iso = isoFromLocalDate;
 
 export default async function MonthlyReportsPage() {
+  // Bookkeepers are not allowed into the monthly reports (middleware also blocks
+  // the route; this guards direct rendering too).
+  const session = await auth();
+  if (session?.user?.role === "BOOKKEEPER") redirect("/dashboard");
+
   const dict = await getDict();
   const { year, month } = reportYearMonth();
 

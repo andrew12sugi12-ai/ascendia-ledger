@@ -18,7 +18,10 @@ import {
 import { waPhone } from "@/lib/phone";
 import { docPdfUrl } from "@/lib/doc-token";
 
+// Salesmen may VIEW the conversation and documents, but not send — sending is
+// restricted to accounting roles.
 const ROLES = ["ADMIN", "BOOKKEEPER", "SALESMAN"];
+const SEND_ROLES = ["ADMIN", "BOOKKEEPER"];
 
 async function requireRole(roles: string[]) {
   const session = await auth();
@@ -71,7 +74,7 @@ export async function sendWhatsAppMessageAction(input: {
 > {
   let user;
   try {
-    user = await requireRole(ROLES);
+    user = await requireRole(SEND_ROLES);
   } catch {
     return { ok: false, reason: "not_authorized" };
   }
