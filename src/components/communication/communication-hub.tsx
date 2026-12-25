@@ -50,6 +50,7 @@ type Doc = {
   saleId: string;
   invoiceNo: string;
   date: string; // preformatted id-ID
+  dueDate: string | null; // preformatted id-ID
   amount: number;
   isCredit: boolean;
   deliveryNo: string | null;
@@ -125,12 +126,14 @@ export function CommunicationHub({
       return fill(t.invoiceTemplate, {
         "{inv}": doc.invoiceNo,
         "{date}": doc.date,
+        "{due}": doc.dueDate ?? "-",
         "{amount}": formatIDR(doc.amount),
       });
     // suratJalan
     return fill(t.suratJalanTemplate, {
       "{sj}": doc.deliveryNo ?? "-",
       "{inv}": doc.invoiceNo,
+      "{date}": doc.date,
     });
   }
 
@@ -146,7 +149,11 @@ export function CommunicationHub({
       setLoadingDocs(true);
       const res = await getCustomerDocumentsAction(id);
       const list = res.ok
-        ? res.docs.map((d) => ({ ...d, date: new Date(d.date).toLocaleDateString("id-ID") }))
+        ? res.docs.map((d) => ({
+            ...d,
+            date: new Date(d.date).toLocaleDateString("id-ID"),
+            dueDate: d.dueDate ? new Date(d.dueDate).toLocaleDateString("id-ID") : null,
+          }))
         : [];
       setDocs(list);
       setLoadingDocs(false);
@@ -209,8 +216,17 @@ export function CommunicationHub({
     const doc = (dlist ?? []).find((d) => d.saleId === nextDocId);
     if (!doc) return "";
     if (nextTab === "invoice")
-      return apply(t.invoiceTemplate, { "{inv}": doc.invoiceNo, "{date}": doc.date, "{amount}": formatIDR(doc.amount) });
-    return apply(t.suratJalanTemplate, { "{sj}": doc.deliveryNo ?? "-", "{inv}": doc.invoiceNo });
+      return apply(t.invoiceTemplate, {
+        "{inv}": doc.invoiceNo,
+        "{date}": doc.date,
+        "{due}": doc.dueDate ?? "-",
+        "{amount}": formatIDR(doc.amount),
+      });
+    return apply(t.suratJalanTemplate, {
+      "{sj}": doc.deliveryNo ?? "-",
+      "{inv}": doc.invoiceNo,
+      "{date}": doc.date,
+    });
   }
 
   function pickTab(nextTab: Tab) {

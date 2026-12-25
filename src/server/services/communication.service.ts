@@ -39,7 +39,8 @@ export type CustomerDoc = {
   saleId: string;
   invoiceNo: string; // reference, else short id
   date: Date;
-  amount: number;
+  dueDate: Date | null; // credit-term due date, if any
+  amount: number; // total incl. PPN — what the customer owes
   isCredit: boolean; // billed to AR (tempo) vs cash
   deliveryNo: string | null; // surat jalan number if one exists
 };
@@ -55,7 +56,9 @@ export async function getCustomerDocuments(customerId: string, take = 12): Promi
       id: true,
       reference: true,
       date: true,
+      dueDate: true,
       totalAmount: true,
+      ppnAmount: true,
       paymentAccount: { select: { code: true } },
       deliveryNotes: { select: { number: true }, orderBy: { date: "desc" }, take: 1 },
     },
@@ -65,7 +68,8 @@ export async function getCustomerDocuments(customerId: string, take = 12): Promi
     saleId: s.id,
     invoiceNo: s.reference || s.id.slice(0, 8).toUpperCase(),
     date: s.date,
-    amount: Number(s.totalAmount),
+    dueDate: s.dueDate ?? null,
+    amount: Number(s.totalAmount) + Number(s.ppnAmount),
     isCredit: s.paymentAccount.code === AR_ACCOUNT_CODE,
     deliveryNo: s.deliveryNotes[0]?.number ?? null,
   }));

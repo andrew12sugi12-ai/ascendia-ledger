@@ -1360,9 +1360,9 @@ export const en = {
     reminderNoDue:
       "Dear {name}, your total outstanding balance is {total}, with the next invoice due on {nearestDue}.",
     invoiceTemplate:
-      "Dear {name}, here is sales invoice No. {inv} dated {date} for {amount}. Kindly process payment within terms. Thank you. — {company}",
+      "Dear {name}, here is sales invoice No. {inv} for {amount}, due {due}. The invoice is attached. Kindly process payment within terms. Thank you. — {company}",
     suratJalanTemplate:
-      "Dear {name}, your order has been shipped with delivery note No. {sj} (invoice {inv}). Please check the goods on arrival. Thank you. — {company}",
+      "Dear {name}, your order has been shipped with delivery note No. {sj} dated {date}. The delivery note is attached. Please check the goods on arrival. Thank you. — {company}",
   },
 };
 
@@ -2710,9 +2710,9 @@ export const id: Dict = {
     reminderNoDue:
       "Yth. {name}, total tagihan Anda saat ini {total}, jatuh tempo terdekat {nearestDue}.",
     invoiceTemplate:
-      "Yth. {name}, berikut faktur penjualan No. {inv} tanggal {date} sebesar {amount}. Mohon diproses pembayarannya sesuai tempo. Terima kasih. — {company}",
+      "Yth. {name}, berikut faktur penjualan No. {inv} sebesar {amount}, jatuh tempo {due}. Faktur terlampir. Mohon diproses pembayarannya sesuai tempo. Terima kasih. — {company}",
     suratJalanTemplate:
-      "Yth. {name}, barang pesanan Anda telah kami kirim dengan Surat Jalan No. {sj} (faktur {inv}). Mohon dicek saat barang diterima. Terima kasih. — {company}",
+      "Yth. {name}, pesanan Anda telah kami kirim dengan Surat Jalan No. {sj} tanggal {date}. Surat jalan terlampir. Mohon diperiksa saat barang diterima. Terima kasih. — {company}",
   },
 };
 
