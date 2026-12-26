@@ -38,6 +38,8 @@ const CHART_OF_ACCOUNTS: {
   { code: "1300", name: "PPN Masukan (Input VAT)", type: "ASSET", normalBalance: "DEBIT" },
   { code: "1500", name: "Aset Tetap (Fixed Assets)", type: "ASSET", normalBalance: "DEBIT", isLongTerm: true },
   { code: "1510", name: "Akumulasi Penyusutan", type: "ASSET", normalBalance: "CREDIT", isLongTerm: true },
+  { code: "1600", name: "Hak Merek (Trademark / Intangible Asset)", type: "ASSET", normalBalance: "DEBIT", isLongTerm: true },
+  { code: "1610", name: "Akumulasi Amortisasi (Accumulated Amortization)", type: "ASSET", normalBalance: "CREDIT", isLongTerm: true },
 
   { code: "2000", name: "Hutang Dagang (Accounts Payable)", type: "LIABILITY", normalBalance: "CREDIT" },
   { code: "2100", name: "Hutang Bank", type: "LIABILITY", normalBalance: "CREDIT", isLongTerm: true },
@@ -81,6 +83,7 @@ const CHART_OF_ACCOUNTS: {
   { code: "6895", name: "Laba/Rugi Selisih Kurs (FX Gain/Loss)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6080", name: "Biaya Bunga Pinjaman (Interest Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6090", name: "Biaya Penyusutan (Depreciation Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OPERATIONAL" },
+  { code: "6095", name: "Biaya Amortisasi (Amortization Expense)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OPERATIONAL" },
   { code: "6100", name: "Kerugian Pelepasan Aset Tetap (Loss on Disposal)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "6110", name: "Kerugian Penurunan Nilai Aset (Impairment Loss)", type: "EXPENSE", normalBalance: "DEBIT", expenseCategory: "OTHER" },
   { code: "4910", name: "Keuntungan Pelepasan Aset Tetap (Gain on Disposal)", type: "INCOME", normalBalance: "CREDIT" },

@@ -257,6 +257,9 @@ export async function getPpnInputDetail(startDate: Date, endDate: Date): Promise
 const AR_ACCOUNT_CODE = "1100";
 const CUSTOMER_ADVANCE_CODE = "2400"; // synthetic presentation line (reclassified from AR)
 const isCashBankCode = (code: string) => code.startsWith("10");
+// Intangible / non-physical long-term assets (trademarks, goodwill, software
+// licences) live in the 16xx code block, split out from tangible fixed assets.
+const isIntangibleCode = (code: string) => code.startsWith("16");
 const sumBalance = (rows: TrialBalanceRow[]) => rows.reduce((s, r) => s + r.balance, 0);
 
 export async function getBalanceSheet(asOfDate: Date) {
@@ -282,11 +285,19 @@ export async function getBalanceSheet(asOfDate: Date) {
   const otherCurrentAssetRows = assetRows.filter(
     (r) => !isCashBankCode(r.code) && !r.isLongTerm && r.balance !== 0
   );
-  const longTermAssetRows = assetRows.filter((r) => r.isLongTerm && r.balance !== 0);
+  // Long-term assets split into tangible fixed assets (15xx etc.) and
+  // intangibles (16xx — trademarks, goodwill), shown as separate subsections.
+  const longTermAssetRows = assetRows.filter(
+    (r) => r.isLongTerm && !isIntangibleCode(r.code) && r.balance !== 0
+  );
+  const intangibleAssetRows = assetRows.filter(
+    (r) => r.isLongTerm && isIntangibleCode(r.code) && r.balance !== 0
+  );
 
   const totalCurrentAssets =
     cashBankTotal + sumBalance(otherCurrentAssetRows);
   const totalLongTermAssets = sumBalance(longTermAssetRows);
+  const totalIntangibleAssets = sumBalance(intangibleAssetRows);
 
   // Liabilities: current vs long-term.
   const liabilityRows = trialBalance.rows.filter(
@@ -374,8 +385,10 @@ export async function getBalanceSheet(asOfDate: Date) {
     cashBankTotal,
     otherCurrentAssetRows,
     longTermAssetRows,
+    intangibleAssetRows,
     totalCurrentAssets: totalCurrentAssetsAdj,
     totalLongTermAssets,
+    totalIntangibleAssets,
     currentLiabilityRows: currentLiabilityRowsAll,
     longTermLiabilityRows,
     totalCurrentLiabilities: totalCurrentLiabilitiesAdj,
@@ -499,11 +512,13 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     }
   }
 
-  // Resolve manual cash movements by their counterpart: if the entry's largest
-  // non-cash line is an EQUITY account, it's owner capital (injection / drawing)
-  // → Financing. Everything else stays as an operating "other movement". This is
-  // how future capital injections classify correctly — just book them against an
-  // equity (Modal) account.
+  // Resolve manual cash movements by their dominant counterpart account:
+  //   • EQUITY            → Financing (owner capital injection / drawings)
+  //   • long-term ASSET   → Investing (buying/selling a fixed or intangible
+  //                         asset booked by hand — e.g. trademark registration)
+  //   • anything else     → operating "other movement"
+  // This is how a manual capital injection or asset purchase classifies
+  // correctly without a dedicated module: book it against the right account.
   if (unclassified.length > 0) {
     const entryIds = [...new Set(unclassified.map((u) => u.entryId))];
     const entries = await prisma.journalEntry.findMany({
@@ -514,12 +529,12 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
           select: {
             debit: true,
             credit: true,
-            account: { select: { type: true, code: true } },
+            account: { select: { type: true, code: true, isLongTerm: true } },
           },
         },
       },
     });
-    const equityEntry = new Set<string>();
+    const kindByEntry = new Map<string, "equity" | "ltAsset">();
     for (const e of entries) {
       // Non-cash counterpart lines (cash accounts are ASSET with code "10…").
       const counter = e.lines.filter((l) => !l.account.code.startsWith("10"));
@@ -528,11 +543,21 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
       const dom = counter.reduce((a, b) =>
         Math.abs(Number(b.debit) - Number(b.credit)) > Math.abs(Number(a.debit) - Number(a.credit)) ? b : a
       );
-      if (dom.account.type === AccountType.EQUITY) equityEntry.add(e.id);
+      if (dom.account.type === AccountType.EQUITY) kindByEntry.set(e.id, "equity");
+      else if (dom.account.type === AccountType.ASSET && dom.account.isLongTerm)
+        kindByEntry.set(e.id, "ltAsset");
     }
     for (const u of unclassified) {
-      if (equityEntry.has(u.entryId)) buckets.ownerCapital += u.net;
-      else buckets.otherMovements += u.net;
+      const kind = kindByEntry.get(u.entryId);
+      if (kind === "equity") {
+        buckets.ownerCapital += u.net;
+      } else if (kind === "ltAsset") {
+        // Cash out to acquire the asset → purchase; cash in → disposal proceeds.
+        if (u.net < 0) buckets.assetPurchases += u.net;
+        else buckets.assetSales += u.net;
+      } else {
+        buckets.otherMovements += u.net;
+      }
     }
   }
 

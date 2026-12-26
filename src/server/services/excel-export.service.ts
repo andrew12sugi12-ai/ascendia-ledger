@@ -188,6 +188,11 @@ export async function addBalanceSheet(wb: ExcelJS.Workbook, company: string, asO
     for (const x of d.longTermAssetRows) assets.push({ kind: "ln", label: x.name, val: x.balance });
     assets.push({ kind: "tot", label: "Total Aset Tidak Lancar", val: d.totalLongTermAssets });
   }
+  if (d.intangibleAssetRows.length) {
+    assets.push({ kind: "sec", label: "ASET TAK BERWUJUD" });
+    for (const x of d.intangibleAssetRows) assets.push({ kind: "ln", label: x.name, val: x.balance });
+    assets.push({ kind: "tot", label: "Total Aset Tak Berwujud", val: d.totalIntangibleAssets });
+  }
   assets.push({ kind: "dbl", label: "TOTAL ASET", val: d.totalAssets });
 
   // Right column — Liabilities & Equity.

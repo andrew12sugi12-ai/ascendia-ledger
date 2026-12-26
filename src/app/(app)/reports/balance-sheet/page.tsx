@@ -83,6 +83,16 @@ export default async function BalanceSheetPage({
             <SubtotalRow label={t.totalLongTermAssets} amount={sheet.totalLongTermAssets} />
           </section>
 
+          {sheet.intangibleAssetRows.length > 0 && (
+            <section className="space-y-1.5">
+              <h3 className="text-sm font-medium text-muted-foreground">{t.intangibleAssets}</h3>
+              {sheet.intangibleAssetRows.map((r) => (
+                <Row key={r.accountId} label={r.name} amount={r.balance} indent />
+              ))}
+              <SubtotalRow label={t.totalIntangibleAssets} amount={sheet.totalIntangibleAssets} />
+            </section>
+          )}
+
           <div className="flex justify-between border-t-2 border-foreground/30 pt-2 text-base font-bold">
             <span>{t.totalAssets}</span>
             <span className="tabular-nums">{formatIDR(sheet.totalAssets)}</span>
