@@ -603,3 +603,69 @@ export async function getCashFlow(startDate: Date, endDate: Date) {
     closingByAccount,
   };
 }
+
+/**
+ * Indirect-method reconciliation of operating cash: start from net profit, add
+ * back non-cash depreciation & amortization, then adjust for the period's
+ * working-capital movements (ΔAR, ΔInventory, ΔAP, Δtax payable, …). The result
+ * should tie to the direct method's net operating cash; any residual is shown
+ * as a reconciling difference (gains/losses on disposal, interest, etc.).
+ */
+export async function getCashFlowIndirect(startDate: Date, endDate: Date) {
+  const openDate = new Date(startDate.getTime() - 1); // balances just before the period
+
+  const [income, tbOpen, tbClose, direct, depLines] = await Promise.all([
+    getIncomeStatement(startDate, endDate),
+    getTrialBalance(openDate),
+    getTrialBalance(endDate),
+    getCashFlow(startDate, endDate),
+    // Non-cash P&L charges: depreciation (6090), amortization (6095), impairment (6110).
+    prisma.journalLine.findMany({
+      where: {
+        account: { code: { in: ["6090", "6095", "6110"] } },
+        journalEntry: { date: { gte: startDate, lte: endDate } },
+      },
+      select: { debit: true, credit: true },
+    }),
+  ]);
+
+  const netIncome = income.netIncome;
+  const depreciationAmortization = depLines.reduce(
+    (s, l) => s + Number(l.debit) - Number(l.credit),
+    0
+  );
+
+  // Debit-positive balance, so assets are positive and liabilities negative; the
+  // operating cash effect of any working-capital account is the negative of its
+  // change (asset up uses cash; liability up frees cash).
+  const dp = (r: TrialBalanceRow) => r.totalDebit - r.totalCredit;
+  const openByCode = new Map(tbOpen.rows.map((r) => [r.code, r]));
+
+  const workingCapital: { code: string; name: string; effect: number }[] = [];
+  for (const r of tbClose.rows) {
+    const isCurrentAsset =
+      r.type === AccountType.ASSET && !r.isLongTerm && !r.code.startsWith("10");
+    const isCurrentLiability = r.type === AccountType.LIABILITY && !r.isLongTerm;
+    if (!isCurrentAsset && !isCurrentLiability) continue;
+    const open = openByCode.get(r.code);
+    const delta = dp(r) - (open ? dp(open) : 0);
+    const effect = -delta;
+    if (Math.abs(effect) < 0.005) continue;
+    workingCapital.push({ code: r.code, name: r.name, effect });
+  }
+
+  const workingCapitalTotal = workingCapital.reduce((s, w) => s + w.effect, 0);
+  const netOperatingIndirect = netIncome + depreciationAmortization + workingCapitalTotal;
+  const netOperatingDirect = direct.netOperating;
+  const difference = netOperatingDirect - netOperatingIndirect;
+
+  return {
+    netIncome,
+    depreciationAmortization,
+    workingCapital,
+    workingCapitalTotal,
+    netOperatingIndirect,
+    netOperatingDirect,
+    difference,
+  };
+}

@@ -1,4 +1,4 @@
-import { getCashFlow } from "@/server/services/reports.service";
+import { getCashFlow, getCashFlowIndirect } from "@/server/services/reports.service";
 import { getDict } from "@/lib/i18n/server";
 import { formatIDR } from "@/lib/currency";
 import { DateFilter } from "@/components/reports/date-filter";
@@ -41,7 +41,10 @@ export default async function CashFlowPage({
   const startDate = new Date(`${start}T00:00:00`);
   const endDate = new Date(`${end}T23:59:59`);
 
-  const flow = await getCashFlow(startDate, endDate);
+  const [flow, indirect] = await Promise.all([
+    getCashFlow(startDate, endDate),
+    getCashFlowIndirect(startDate, endDate),
+  ]);
   const t = dict.reports;
 
   return (
@@ -130,6 +133,28 @@ export default async function CashFlowPage({
           <span>{t.closingBalance}</span>
           <span>{formatIDR(flow.closingBalance)}</span>
         </div>
+      </div>
+
+      {/* Indirect-method reconciliation of operating cash */}
+      <div className="mx-auto max-w-xl space-y-3 rounded-xl border bg-card p-6">
+        <div className="border-b pb-3 text-center">
+          <p className="text-sm font-medium">{t.cashFlowIndirectTitle}</p>
+        </div>
+        <Row label={t.netProfit} amount={indirect.netIncome} />
+        <Row label={t.depreciationAmortization} amount={indirect.depreciationAmortization} />
+        <div className="pt-1 text-sm font-medium text-muted-foreground">{t.workingCapitalChanges}</div>
+        {indirect.workingCapital.map((w) => (
+          <Row key={w.code} label={w.name} amount={w.effect} />
+        ))}
+        <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+          <span>{t.netOperating}</span>
+          <span className={indirect.netOperatingIndirect < 0 ? "text-destructive" : ""}>
+            {formatIDR(indirect.netOperatingIndirect)}
+          </span>
+        </div>
+        {Math.abs(indirect.difference) >= 0.01 && (
+          <Row label={t.reconcilingDifference} amount={indirect.difference} />
+        )}
       </div>
 
       <section className="max-w-xl space-y-3">

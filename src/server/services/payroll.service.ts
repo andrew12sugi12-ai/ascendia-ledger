@@ -101,6 +101,17 @@ export async function listPayrollRuns() {
   }));
 }
 
+/** One employee's line on a run, with the run's period/pay info, for a payslip. */
+export async function getPayslip(itemId: string) {
+  return prisma.payrollItem.findUnique({
+    where: { id: itemId },
+    include: {
+      payrollRun: { select: { periodYear: true, periodMonth: true, payDate: true, reference: true, status: true } },
+      employee: { select: { npwp: true } },
+    },
+  });
+}
+
 export async function getPayrollRun(id: string) {
   return prisma.payrollRun.findUnique({
     where: { id },

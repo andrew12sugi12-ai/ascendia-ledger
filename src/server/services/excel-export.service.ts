@@ -3,6 +3,7 @@ import {
   getIncomeStatement,
   getBalanceSheet,
   getCashFlow,
+  getCashFlowIndirect,
 } from "@/server/services/reports.service";
 import { getAnalytics } from "@/server/services/analytics.service";
 
@@ -213,7 +214,7 @@ export async function addBalanceSheet(wb: ExcelJS.Workbook, company: string, asO
 }
 
 export async function addCashFlowSheet(wb: ExcelJS.Workbook, company: string, start: Date, end: Date) {
-  const d = await getCashFlow(start, end);
+  const [d, ind] = await Promise.all([getCashFlow(start, end), getCashFlowIndirect(start, end)]);
   const ws = wb.addWorksheet("Arus Kas");
   banner(ws, company, "Laporan Arus Kas", `${fmtDMY(start)} — ${fmtDMY(end)}`);
   const rows: Rows = [
@@ -241,6 +242,17 @@ export async function addCashFlowSheet(wb: ExcelJS.Workbook, company: string, st
     { kind: "tot", label: "Kas Bersih dari Pendanaan", val: d.netFinancing },
     { kind: "tot", label: "Kenaikan (Penurunan) Kas", val: d.netChange },
     { kind: "dbl", label: "SALDO KAS AKHIR", val: d.closingBalance },
+    // Indirect-method reconciliation of operating cash.
+    { kind: "sec", label: "REKONSILIASI KAS OPERASI (METODE TIDAK LANGSUNG)" },
+    { kind: "ln", label: "Laba Bersih Periode", val: ind.netIncome },
+    { kind: "ln", label: "Penyusutan & Amortisasi", val: ind.depreciationAmortization },
+    ...ind.workingCapital.map(
+      (w) => ({ kind: "ln", label: w.name, val: w.effect }) as Rows[number]
+    ),
+    { kind: "tot", label: "Kas Bersih dari Operasi", val: ind.netOperatingIndirect },
+    ...(Math.abs(ind.difference) >= 0.01
+      ? ([{ kind: "ln", label: "Selisih Rekonsiliasi", val: ind.difference }] as Rows)
+      : ([] as Rows)),
   ];
   statement(ws, rows);
   return ws;

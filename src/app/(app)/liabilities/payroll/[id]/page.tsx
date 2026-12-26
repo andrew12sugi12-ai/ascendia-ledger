@@ -91,6 +91,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                   <TableHead className="text-right">{t.pph21}</TableHead>
                   <TableHead className="text-right">{t.otherDeduction}</TableHead>
                   <TableHead className="text-right">{t.net}</TableHead>
+                  <TableHead className="text-right">{t.payslip}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -104,6 +105,14 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionPph21))}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionOther))}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatIDR(Number(i.netPay))}</TableCell>
+                    <TableCell className="text-right">
+                      <Link
+                        href={`/liabilities/payroll/${id}/slip/${i.id}`}
+                        className="text-sm text-foreground hover:underline"
+                      >
+                        {t.payslip}
+                      </Link>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -117,6 +126,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.pph21)}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.other)}</TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.net)}</TableCell>
+                  <TableCell />
                 </TableRow>
               </TableFooter>
             </Table>
