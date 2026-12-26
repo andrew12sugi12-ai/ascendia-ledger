@@ -96,6 +96,49 @@ function statement(ws: ExcelJS.Worksheet, rows: Rows, startRow = 5) {
   return r;
 }
 
+/** Writes a statement block into an arbitrary label/value column pair — used to
+ *  place Assets and Liabilities+Equity side by side on one sheet. */
+function sideBlock(
+  ws: ExcelJS.Worksheet,
+  rows: Rows,
+  labelCol: number,
+  valCol: number,
+  startRow: number
+) {
+  let r = startRow;
+  for (const row of rows) {
+    const labelCell = ws.getCell(r, labelCol);
+    const valCell = ws.getCell(r, valCol);
+    labelCell.value = row.label;
+    if (row.kind === "sec") {
+      labelCell.font = { name: FONT, size: 10, bold: true, color: { argb: C.black } };
+      labelCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.band } };
+      valCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.band } };
+    } else if (row.kind === "ln") {
+      labelCell.font = { name: FONT, size: 11, color: { argb: C.black } };
+      labelCell.alignment = { indent: 2 };
+      valCell.value = row.val;
+      valCell.numFmt = IDR;
+      valCell.font = { name: FONT, size: 11, color: { argb: C.black } };
+      valCell.alignment = { horizontal: "right" };
+    } else {
+      labelCell.font = { name: FONT, size: 11, bold: true, color: { argb: C.black } };
+      valCell.value = row.val;
+      valCell.numFmt = IDR;
+      valCell.font = { name: FONT, size: 11, bold: true, color: { argb: C.black } };
+      valCell.alignment = { horizontal: "right" };
+      const border: Partial<ExcelJS.Borders> =
+        row.kind === "dbl"
+          ? { top: { style: "thin", color: { argb: C.black } }, bottom: { style: "double", color: { argb: C.black } } }
+          : { top: { style: "thin", color: { argb: C.black } } };
+      labelCell.border = border;
+      valCell.border = border;
+    }
+    r++;
+  }
+  return r;
+}
+
 // ---------- individual sheets ----------
 
 export async function addIncomeSheet(wb: ExcelJS.Workbook, company: string, start: Date, end: Date) {
@@ -129,27 +172,38 @@ export async function addIncomeSheet(wb: ExcelJS.Workbook, company: string, star
 export async function addBalanceSheet(wb: ExcelJS.Workbook, company: string, asOf: Date) {
   const d = await getBalanceSheet(asOf);
   const ws = wb.addWorksheet("Neraca");
-  banner(ws, company, "Neraca (Balance Sheet)", `Per ${fmtDMY(asOf)}`);
-  const rows: Rows = [{ kind: "sec", label: "ASET LANCAR" }];
-  for (const x of d.cashBankRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-  for (const x of d.otherCurrentAssetRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-  rows.push({ kind: "tot", label: "Total Aset Lancar", val: d.totalCurrentAssets });
+  banner(ws, company, "Neraca (Balance Sheet)", `Per ${fmtDMY(asOf)}`, 5);
+  // Two-sided "account form": Assets on the left (cols A/B), Liabilities &
+  // Equity on the right (cols D/E), with column C as a spacer gutter.
+  ws.columns = [{ width: 42 }, { width: 20 }, { width: 3 }, { width: 42 }, { width: 20 }];
+  ws.views = [{ showGridLines: true, state: "frozen", ySplit: 4 }];
+
+  // Left column — Assets.
+  const assets: Rows = [{ kind: "sec", label: "ASET LANCAR" }];
+  for (const x of d.cashBankRows) assets.push({ kind: "ln", label: x.name, val: x.balance });
+  for (const x of d.otherCurrentAssetRows) assets.push({ kind: "ln", label: x.name, val: x.balance });
+  assets.push({ kind: "tot", label: "Total Aset Lancar", val: d.totalCurrentAssets });
   if (d.longTermAssetRows.length) {
-    rows.push({ kind: "sec", label: "ASET TIDAK LANCAR" });
-    for (const x of d.longTermAssetRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-    rows.push({ kind: "tot", label: "Total Aset Tidak Lancar", val: d.totalLongTermAssets });
+    assets.push({ kind: "sec", label: "ASET TIDAK LANCAR" });
+    for (const x of d.longTermAssetRows) assets.push({ kind: "ln", label: x.name, val: x.balance });
+    assets.push({ kind: "tot", label: "Total Aset Tidak Lancar", val: d.totalLongTermAssets });
   }
-  rows.push({ kind: "dbl", label: "TOTAL ASET", val: d.totalAssets });
-  rows.push({ kind: "sec", label: "LIABILITAS" });
-  for (const x of d.currentLiabilityRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-  for (const x of d.longTermLiabilityRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-  rows.push({ kind: "tot", label: "Total Liabilitas", val: d.totalLiabilities });
-  rows.push({ kind: "sec", label: "EKUITAS" });
-  for (const x of d.equityRows) rows.push({ kind: "ln", label: x.name, val: x.balance });
-  rows.push({ kind: "ln", label: "Laba Periode Berjalan", val: d.currentEarnings });
-  rows.push({ kind: "tot", label: "Total Ekuitas", val: d.totalEquity });
-  rows.push({ kind: "dbl", label: "TOTAL LIABILITAS & EKUITAS", val: d.totalLiabilities + d.totalEquity });
-  statement(ws, rows);
+  assets.push({ kind: "dbl", label: "TOTAL ASET", val: d.totalAssets });
+
+  // Right column — Liabilities & Equity.
+  const claims: Rows = [{ kind: "sec", label: "LIABILITAS" }];
+  for (const x of d.currentLiabilityRows) claims.push({ kind: "ln", label: x.name, val: x.balance });
+  for (const x of d.longTermLiabilityRows) claims.push({ kind: "ln", label: x.name, val: x.balance });
+  claims.push({ kind: "tot", label: "Total Liabilitas", val: d.totalLiabilities });
+  claims.push({ kind: "sec", label: "EKUITAS" });
+  for (const x of d.equityRows) claims.push({ kind: "ln", label: x.name, val: x.balance });
+  claims.push({ kind: "ln", label: "Laba Periode Berjalan", val: d.currentEarnings });
+  claims.push({ kind: "tot", label: "Total Ekuitas", val: d.totalEquity });
+  claims.push({ kind: "dbl", label: "TOTAL LIABILITAS & EKUITAS", val: d.totalLiabilities + d.totalEquity });
+
+  const startRow = 5;
+  sideBlock(ws, assets, 1, 2, startRow);
+  sideBlock(ws, claims, 4, 5, startRow);
   return ws;
 }
 
