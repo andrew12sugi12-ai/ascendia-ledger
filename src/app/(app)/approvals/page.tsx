@@ -75,7 +75,15 @@ export default async function ApprovalsPage() {
                       }))}
                     />
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(Number(o.totalAmount))}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatIDR(Number(o.totalAmount))}
+                    {Number(o.discountAmount) > 0 && (
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        potongan −{formatIDR(Number(o.discountAmount))}
+                        {o.discountRatePct != null ? ` (${Number(o.discountRatePct)}%)` : ""}
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <ApprovalActions saleId={o.id} />
                   </TableCell>

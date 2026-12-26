@@ -196,7 +196,10 @@ export function RebateManager({
             <Label>{t.amount}</Label>
             <CurrencyInput value={amount} onValueChange={setAmount} />
           </div>
-          <div className="flex items-end">
+          <div className="space-y-1.5">
+            <Label aria-hidden="true" className="invisible select-none">
+              {t.newRebate}
+            </Label>
             <Button type="submit" disabled={isPending} className="w-full">
               {t.newRebate}
             </Button>

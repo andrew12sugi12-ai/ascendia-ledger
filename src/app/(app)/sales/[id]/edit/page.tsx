@@ -52,6 +52,8 @@ export default async function EditSalePage({
           reference: sale.reference ?? "",
           isPpn: sale.isPpn,
           fakturNumber: sale.fakturNumber ?? "",
+          discountRatePct: sale.discountRatePct != null ? Number(sale.discountRatePct) : undefined,
+          discountAmount: Number(sale.discountAmount) > 0 ? Number(sale.discountAmount) : undefined,
           lines: sale.lines.map((l) => ({
             productId: l.productId,
             quantity: Number(l.quantity),
