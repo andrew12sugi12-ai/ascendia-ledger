@@ -36,8 +36,6 @@ import {
 
 export type RebateRow = {
   id: string;
-  customerId: string;
-  customerName: string;
   year: number;
   quarter: number;
   basisAmount: number;
@@ -48,16 +46,15 @@ export type RebateRow = {
   appliedAt: string | null;
 };
 
-type Customer = { id: string; name: string };
-
+// Customer-scoped rebate manager, rendered inside a customer's detail page.
 export function RebateManager({
+  customerId,
   rebates,
-  customers,
   defaultYear,
   defaultQuarter,
 }: {
+  customerId: string;
   rebates: RebateRow[];
-  customers: Customer[];
   defaultYear: number;
   defaultQuarter: number;
 }) {
@@ -66,7 +63,6 @@ export function RebateManager({
   const t = dict.rebates;
   const [isPending, startTransition] = useTransition();
 
-  const [customerId, setCustomerId] = useState("");
   const [year, setYear] = useState(String(defaultYear));
   const [quarter, setQuarter] = useState(String(defaultQuarter));
   const [amount, setAmount] = useState<number | undefined>(undefined);
@@ -76,14 +72,10 @@ export function RebateManager({
     { basisAmount: number; quarterPaid: boolean } | null
   >(null);
 
-  function loadBasis(cId: string, y: string, q: string) {
-    if (!cId) {
-      setBasis(null);
-      return;
-    }
+  function loadBasis(y: string, q: string) {
     startTransition(async () => {
       try {
-        const res = await previewRebateBasisAction(cId, Number(y), Number(q));
+        const res = await previewRebateBasisAction(customerId, Number(y), Number(q));
         setBasis({ basisAmount: res.basisAmount, quarterPaid: res.quarterPaid });
       } catch {
         setBasis(null);
@@ -93,10 +85,6 @@ export function RebateManager({
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!customerId) {
-      toast.error(t.customer);
-      return;
-    }
     if (!amount || amount <= 0) {
       toast.error(t.amount);
       return;
@@ -115,7 +103,6 @@ export function RebateManager({
         return;
       }
       toast.success(t.saved);
-      setCustomerId("");
       setAmount(undefined);
       setRatePct("");
       setNote("");
@@ -153,36 +140,15 @@ export function RebateManager({
   };
 
   return (
-    <div className="space-y-8">
-      {/* Record a rebate */}
-      <form
-        onSubmit={onSubmit}
-        className="rounded-lg border bg-card p-4 space-y-4"
-      >
-        <p className="text-sm text-muted-foreground">{t.howItWorks}</p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1.5">
-            <Label>{t.customer}</Label>
-            <Select
-              value={customerId}
-              onValueChange={(v) => {
-                const val = v ?? "";
-                setCustomerId(val);
-                loadBasis(val, year, quarter);
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="—" />
-              </SelectTrigger>
-              <SelectContent>
-                {customers.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">{t.title}</h2>
+        <p className="text-sm text-muted-foreground max-w-2xl">{t.howItWorks}</p>
+      </div>
+
+      {/* Record a rebate for this customer */}
+      <form onSubmit={onSubmit} className="rounded-lg border bg-card p-4 space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1.5">
             <Label>{t.year}</Label>
             <Input
@@ -190,7 +156,7 @@ export function RebateManager({
               value={year}
               onChange={(e) => {
                 setYear(e.target.value);
-                loadBasis(customerId, e.target.value, quarter);
+                loadBasis(e.target.value, quarter);
               }}
             />
           </div>
@@ -201,7 +167,7 @@ export function RebateManager({
               onValueChange={(v) => {
                 const val = v ?? quarter;
                 setQuarter(val);
-                loadBasis(customerId, year, val);
+                loadBasis(year, val);
               }}
             >
               <SelectTrigger>
@@ -230,33 +196,48 @@ export function RebateManager({
             <Label>{t.amount}</Label>
             <CurrencyInput value={amount} onValueChange={setAmount} />
           </div>
-          <div className="space-y-1.5 sm:col-span-2 lg:col-span-2">
-            <Label>{t.note}</Label>
-            <Input value={note} onChange={(e) => setNote(e.target.value)} />
-          </div>
           <div className="flex items-end">
             <Button type="submit" disabled={isPending} className="w-full">
               {t.newRebate}
             </Button>
           </div>
         </div>
-        {basis && (
-          <div className="text-sm text-muted-foreground">
-            {t.basis}: <span className="font-medium text-foreground tabular-nums">{formatIDR(basis.basisAmount)}</span>
-            {" · "}
-            <span className={basis.quarterPaid ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400"}>
-              {basis.quarterPaid ? t.quarterPaidYes : t.quarterPaidNo}
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isPending}
+            onClick={() => loadBasis(year, quarter)}
+          >
+            {t.refresh}
+          </Button>
+          {basis && (
+            <span className="text-muted-foreground">
+              {t.basis}:{" "}
+              <span className="font-medium text-foreground tabular-nums">
+                {formatIDR(basis.basisAmount)}
+              </span>
+              {" · "}
+              <span
+                className={
+                  basis.quarterPaid
+                    ? "text-green-600 dark:text-green-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }
+              >
+                {basis.quarterPaid ? t.quarterPaidYes : t.quarterPaidNo}
+              </span>
             </span>
-          </div>
-        )}
+          )}
+        </div>
       </form>
 
-      {/* Rebate list */}
+      {/* This customer's rebates */}
       <div className="rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t.customer}</TableHead>
               <TableHead>{t.period}</TableHead>
               <TableHead className="text-right">{t.basis}</TableHead>
               <TableHead className="text-right">{t.rate}</TableHead>
@@ -268,14 +249,13 @@ export function RebateManager({
           <TableBody>
             {rebates.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
                   {t.empty}
                 </TableCell>
               </TableRow>
             )}
             {rebates.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-medium">{r.customerName}</TableCell>
                 <TableCell className="tabular-nums">{`${r.year} Q${r.quarter}`}</TableCell>
                 <TableCell className="text-right tabular-nums">{formatIDR(r.basisAmount)}</TableCell>
                 <TableCell className="text-right tabular-nums text-muted-foreground">
@@ -338,6 +318,6 @@ export function RebateManager({
           </TableBody>
         </Table>
       </div>
-    </div>
+    </section>
   );
 }

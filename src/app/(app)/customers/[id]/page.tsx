@@ -2,9 +2,11 @@ import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import Link from "next/link";
 import { getCustomerDetail, getCustomerLedger } from "@/server/services/balances.service";
+import { listCustomerRebates } from "@/server/services/rebate.service";
 import { formatIDR } from "@/lib/currency";
 import { LinkButton } from "@/components/ui/link-button";
 import { KartuLedger } from "@/components/contacts/kartu-ledger";
+import { RebateManager, type RebateRow } from "@/components/rebates/rebate-manager";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DuePill } from "@/components/shared/due-pill";
 import { daysUntil } from "@/lib/due";
@@ -27,7 +29,23 @@ export default async function CustomerDetailPage({
   const { customer, receivable, sales, payments, productSummary } =
     await getCustomerDetail(id);
   if (!customer) notFound();
-  const ledger = await getCustomerLedger(id);
+  const [ledger, rebatesRaw] = await Promise.all([
+    getCustomerLedger(id),
+    listCustomerRebates(id),
+  ]);
+  const rebates: RebateRow[] = rebatesRaw.map((r) => ({
+    id: r.id,
+    year: r.year,
+    quarter: r.quarter,
+    basisAmount: Number(r.basisAmount),
+    ratePct: r.ratePct != null ? Number(r.ratePct) : null,
+    amount: Number(r.amount),
+    status: r.status,
+    note: r.note,
+    appliedAt: r.appliedAt ? r.appliedAt.toISOString() : null,
+  }));
+  const now = new Date();
+  const defaultQuarter = Math.floor(now.getMonth() / 3) + 1;
 
   return (
     <div className="space-y-6">
@@ -77,6 +95,13 @@ export default async function CustomerDetailPage({
         subtitle={`${dict.reports.companyName} · ${customer.name}`}
         entries={ledger.entries}
         balance={ledger.balance}
+      />
+
+      <RebateManager
+        customerId={customer.id}
+        rebates={rebates}
+        defaultYear={now.getFullYear()}
+        defaultQuarter={defaultQuarter}
       />
 
       <section className="space-y-3">

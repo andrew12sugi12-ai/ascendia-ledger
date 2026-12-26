@@ -71,6 +71,13 @@ export async function listRebates() {
   });
 }
 
+export async function listCustomerRebates(customerId: string) {
+  return prisma.customerRebate.findMany({
+    where: { customerId },
+    orderBy: [{ year: "desc" }, { quarter: "desc" }, { createdAt: "desc" }],
+  });
+}
+
 export async function getRebate(id: string) {
   return prisma.customerRebate.findUnique({
     where: { id },

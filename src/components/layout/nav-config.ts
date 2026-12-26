@@ -36,7 +36,6 @@ import {
   HandCoins,
   Building2,
   Hammer,
-  BadgePercent,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
@@ -146,7 +145,6 @@ export function useNavSections({
       label: t.contacts,
       links: [
         { href: "/customers", label: t.customers, icon: Users },
-        { href: "/rebates", label: t.rebates, icon: BadgePercent },
         { href: "/communication", label: t.communication, icon: MessageCircle },
         { href: "/suppliers", label: t.suppliers, icon: Factory },
         { href: "/salesmen", label: t.salesmen, icon: UserRound },
