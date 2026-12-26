@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getDict } from "@/lib/i18n/server";
 import { formatIDR } from "@/lib/currency";
 import { PrintButton } from "@/components/reports/print-button";
+import { ExcelButton } from "@/components/reports/excel-button";
 import type { LedgerEntry } from "@/server/services/balances.service";
 import {
   Table,
@@ -18,11 +19,15 @@ export async function KartuLedger({
   subtitle,
   entries,
   balance,
+  exportHref,
 }: {
   title: string;
   subtitle: string;
   entries: LedgerEntry[];
   balance: number;
+  // When set, the download button streams a formatted Excel file from this URL
+  // instead of printing the whole page.
+  exportHref?: string;
 }) {
   const dict = await getDict();
   const t = dict.contacts;
@@ -34,7 +39,7 @@ export async function KartuLedger({
           <h2 className="text-base font-medium">{title}</h2>
           <p className="text-xs text-muted-foreground">{subtitle}</p>
         </div>
-        <PrintButton />
+        {exportHref ? <ExcelButton href={exportHref} /> : <PrintButton />}
       </div>
       <Table>
         <TableHeader>

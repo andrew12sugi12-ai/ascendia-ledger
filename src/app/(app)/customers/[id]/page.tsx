@@ -95,6 +95,7 @@ export default async function CustomerDetailPage({
         subtitle={`${dict.reports.companyName} · ${customer.name}`}
         entries={ledger.entries}
         balance={ledger.balance}
+        exportHref={`/api/customers/${customer.id}/ledger/export`}
       />
 
       <RebateManager

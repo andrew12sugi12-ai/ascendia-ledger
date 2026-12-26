@@ -6,6 +6,7 @@ import {
   getCashFlowIndirect,
 } from "@/server/services/reports.service";
 import { getAnalytics } from "@/server/services/analytics.service";
+import { getCustomerLedger } from "@/server/services/balances.service";
 
 /**
  * Server-side Excel export for the monthly reports. Generic, formal styling
@@ -402,4 +403,126 @@ export async function buildSingleReport(
   else await addPerformanceSheet(wb, company, start, end);
   const buf = await wb.xlsx.writeBuffer();
   return Buffer.from(buf);
+}
+
+// ---------- Kartu Piutang (customer AR ledger) ----------
+
+/**
+ * A clean, formal Kartu Piutang workbook for one customer: company banner,
+ * a running-balance ledger (Tanggal / Keterangan / Referensi / Debit / Kredit /
+ * Saldo) with IDR formatting, zebra striping, and a bold closing balance.
+ * Internal use. Returns null if the customer does not exist.
+ */
+export async function buildCustomerLedgerWorkbook(
+  customerId: string,
+  company: string
+): Promise<{ buffer: Buffer; customerName: string } | null> {
+  const { customer, entries, balance } = await getCustomerLedger(customerId);
+  if (!customer) return null;
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "AAP Ledger";
+  const ws = wb.addWorksheet("Kartu Piutang", {
+    views: [{ showGridLines: false, state: "frozen", ySplit: 5 }],
+    pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 } },
+  });
+
+  ws.columns = [
+    { width: 13 }, // Tanggal
+    { width: 42 }, // Keterangan
+    { width: 20 }, // Referensi
+    { width: 18 }, // Debit
+    { width: 18 }, // Kredit
+    { width: 20 }, // Saldo
+  ];
+
+  const asOf = `Per ${fmtDMY(new Date())}`;
+  banner(ws, company, `Kartu Piutang — ${customer.name}`, asOf, 6);
+
+  // Column headers (row 5).
+  const headers = ["Tanggal", "Keterangan", "Referensi", "Debit", "Kredit", "Saldo"];
+  const headerRow = ws.getRow(5);
+  headers.forEach((h, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = h;
+    cell.font = { name: FONT, size: 10, bold: true, color: { argb: C.white } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: C.hdr } };
+    cell.alignment = { horizontal: i >= 3 ? "right" : "left", vertical: "middle", indent: 1 };
+    cell.border = { bottom: { style: "thin", color: { argb: C.black } } };
+  });
+  headerRow.height = 18;
+
+  // Data rows.
+  let r = 6;
+  for (const e of entries) {
+    const row = ws.getRow(r);
+    const dateCell = row.getCell(1);
+    dateCell.value = e.date.getTime() === 0 ? "—" : fmtDMY(e.date);
+    dateCell.font = { name: FONT, size: 10 };
+    dateCell.alignment = { horizontal: "left", indent: 1 };
+
+    const descCell = row.getCell(2);
+    descCell.value = e.description;
+    descCell.font = { name: FONT, size: 10 };
+    descCell.alignment = { horizontal: "left", indent: 1, wrapText: true };
+
+    const refCell = row.getCell(3);
+    refCell.value = e.ref || "";
+    refCell.font = { name: FONT, size: 10, color: { argb: C.mute } };
+    refCell.alignment = { horizontal: "left", indent: 1 };
+
+    const debitCell = row.getCell(4);
+    if (e.debit) debitCell.value = e.debit;
+    debitCell.numFmt = IDR;
+    debitCell.font = { name: FONT, size: 10 };
+    debitCell.alignment = { horizontal: "right", indent: 1 };
+
+    const creditCell = row.getCell(5);
+    if (e.credit) creditCell.value = e.credit;
+    creditCell.numFmt = IDR;
+    creditCell.font = { name: FONT, size: 10 };
+    creditCell.alignment = { horizontal: "right", indent: 1 };
+
+    const balCell = row.getCell(6);
+    balCell.value = e.balance;
+    balCell.numFmt = IDR;
+    balCell.font = { name: FONT, size: 10, bold: true };
+    balCell.alignment = { horizontal: "right", indent: 1 };
+
+    // Zebra striping for readability.
+    if ((r - 6) % 2 === 1) {
+      for (let c = 1; c <= 6; c++) {
+        ws.getCell(r, c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2F2F2" } };
+      }
+    }
+    r++;
+  }
+
+  if (entries.length === 0) {
+    ws.mergeCells(r, 1, r, 6);
+    const cell = ws.getCell(r, 1);
+    cell.value = "Belum ada transaksi.";
+    cell.font = { name: FONT, size: 10, italic: true, color: { argb: C.mute } };
+    cell.alignment = { horizontal: "center" };
+    r++;
+  }
+
+  // Closing balance.
+  const totalRow = ws.getRow(r);
+  ws.mergeCells(r, 1, r, 5);
+  const label = totalRow.getCell(1);
+  label.value = "Saldo Akhir";
+  label.font = { name: FONT, size: 11, bold: true };
+  label.alignment = { horizontal: "right", indent: 1 };
+  const totalVal = totalRow.getCell(6);
+  totalVal.value = balance;
+  totalVal.numFmt = IDR;
+  totalVal.font = { name: FONT, size: 11, bold: true };
+  totalVal.alignment = { horizontal: "right", indent: 1 };
+  for (let c = 1; c <= 6; c++) {
+    ws.getCell(r, c).border = { top: { style: "thin", color: { argb: C.black } }, bottom: { style: "double", color: { argb: C.black } } };
+  }
+
+  const buf = await wb.xlsx.writeBuffer();
+  return { buffer: Buffer.from(buf), customerName: customer.name };
 }
