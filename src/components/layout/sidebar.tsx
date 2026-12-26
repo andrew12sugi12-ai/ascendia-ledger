@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { useNavSections, type NavSection } from "@/components/layout/nav-config";
@@ -23,6 +24,16 @@ export function Sidebar({ isAdmin, role }: { isAdmin: boolean; role: string }) {
       </nav>
     </aside>
   );
+}
+
+// Spinner shown on a nav link the moment it's clicked, while the next page
+// loads — immediate feedback so navigation never feels frozen. Must render
+// inside <Link> (useLinkStatus reads that link's pending state).
+function NavLinkStatus() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <Loader2 className="ml-auto size-3.5 shrink-0 animate-spin text-muted-foreground" />
+  ) : null;
 }
 
 /**
@@ -70,6 +81,7 @@ export function NavSections({
                 >
                   <Icon className={cn("size-4 shrink-0", isActive ? "text-primary" : "text-muted-foreground/70")} />
                   <span className="truncate">{link.label}</span>
+                  <NavLinkStatus />
                 </Link>
               );
             })}
