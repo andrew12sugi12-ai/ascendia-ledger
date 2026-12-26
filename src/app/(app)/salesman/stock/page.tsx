@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getDict } from "@/lib/i18n/server";
 import { listSalesmanStock } from "@/server/services/products.service";
-import { formatIDR } from "@/lib/currency";
 import {
   Table,
   TableBody,
@@ -49,7 +48,6 @@ export default async function SalesmanStockPage({
               <TableHead>{dict.purchases.product}</TableHead>
               <TableHead>{t.category}</TableHead>
               <TableHead className="text-right">{t.available}</TableHead>
-              <TableHead className="text-right">{t.price}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -65,12 +63,11 @@ export default async function SalesmanStockPage({
                 >
                   {p.available.toLocaleString("id-ID")}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{formatIDR(p.unitPrice)}</TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-center text-muted-foreground">
+                <TableCell colSpan={4} className="text-center text-muted-foreground">
                   {t.empty}
                 </TableCell>
               </TableRow>
