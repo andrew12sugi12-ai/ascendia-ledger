@@ -50,6 +50,7 @@ enum JournalSourceType {
   LOAN_PAYOFF
   LOAN_WRITE_OFF
   ASSEMBLY
+  REBATE
 }
 
 enum ExpenseCategory {
@@ -77,6 +78,18 @@ enum GiroStatus {
   PENDING
   CLEARED
   BOUNCED
+}
+
+// Lifecycle of a volume rebate owed to a customer.
+//   PENDING    — recorded, but the quarter's invoices are not all paid yet
+//   RELEASABLE — quarter fully paid; the rebate may be applied as credit
+//   APPLIED    — posted to the books and credited to the customer's AR
+//   FORFEITED  — lost (e.g. the customer went 30+ days late that quarter)
+enum RebateStatus {
+  PENDING
+  RELEASABLE
+  APPLIED
+  FORFEITED
 }
 
 enum ProductCategory {
@@ -424,6 +437,7 @@ model Customer {
   payments      Payment[]
   salesReturns  SalesReturn[]
   messages      WhatsappMessage[]
+  rebates       CustomerRebate[]
 
   @@index([salesmanId])
 }
@@ -1041,4 +1055,35 @@ model NoteItem {
   updatedAt DateTime    @updatedAt
 
   @@index([sectionId])
+}
+
+// A quarterly volume rebate owed to a customer. The rebate amount is entered by
+// the admin (volume → rebate per the pricing rule; no thresholds hardcoded). It
+// is released once the quarter's invoices are all paid, then applied as a credit
+// on the customer's next order — posting Dr Sales Rebate expense / Cr AR so the
+// customer's receivable drops and their next invoice nets against it.
+model CustomerRebate {
+  id         String       @id @default(cuid())
+  customerId String
+  customer   Customer     @relation(fields: [customerId], references: [id])
+  // Quarter the rebate is earned on, e.g. 2026 / Q4.
+  year       Int
+  quarter    Int // 1..4
+  // Eligible sales for the quarter (before PPN), snapshotted when recorded.
+  basisAmount Decimal     @default(0) @db.Decimal(18, 2)
+  // The rebate itself. Admin enters amount (and optionally the rate used).
+  ratePct    Decimal?     @db.Decimal(7, 4)
+  amount     Decimal      @db.Decimal(18, 2)
+  status     RebateStatus @default(PENDING)
+  note       String?
+  // Set when APPLIED.
+  appliedAt       DateTime?
+  journalEntryId  String?
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([customerId, year, quarter])
+  @@index([customerId])
+  @@index([status])
 }

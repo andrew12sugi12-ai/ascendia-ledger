@@ -27,7 +27,7 @@ export type CustomerStatement = {
 };
 
 export async function getCustomerStatement(customerId: string): Promise<CustomerStatement | null> {
-  const [customer, sales, receipts, returns] = await Promise.all([
+  const [customer, sales, receipts, returns, rebates] = await Promise.all([
     prisma.customer.findUnique({
       where: { id: customerId },
       select: { id: true, name: true, address: true, phone: true, openingBalance: true },
@@ -49,13 +49,18 @@ export async function getCustomerStatement(customerId: string): Promise<Customer
       where: { customerId, settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
+    prisma.customerRebate.aggregate({
+      where: { customerId, status: "APPLIED" },
+      _sum: { amount: true },
+    }),
   ]);
   if (!customer) return null;
 
   const credits =
     Number(receipts._sum.amount ?? 0) +
     Number(returns._sum.totalAmount ?? 0) +
-    Number(returns._sum.ppnAmount ?? 0);
+    Number(returns._sum.ppnAmount ?? 0) +
+    Number(rebates._sum.amount ?? 0);
 
   const debits: Omit<StatementItem, "open">[] = [];
   const opening = Number(customer.openingBalance ?? 0);

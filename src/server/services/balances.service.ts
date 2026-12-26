@@ -34,11 +34,26 @@ export function computeAging(debits: { due: Date | null; amount: number }[], cre
   return out;
 }
 
+// An applied volume rebate reduces a customer's receivable just like a payment
+// or an AR-settled return: applying it posts Dr Sales Rebate / Cr AR, and the
+// rebate joins the customer's "credits" pool used by every AR view below.
+// Returns customerId → total applied rebate amount (empty until any is applied).
+async function appliedRebateCreditsByCustomer(): Promise<Map<string, number>> {
+  const rows = await prisma.customerRebate.groupBy({
+    by: ["customerId"],
+    where: { status: "APPLIED" },
+    _sum: { amount: true },
+  });
+  const m = new Map<string, number>();
+  for (const r of rows) m.set(r.customerId, Number(r._sum.amount ?? 0));
+  return m;
+}
+
 // Receivable = opening balance + credit sales (billed to Piutang Dagang)
 // minus payments received. A giro/cek payment that later bounces is excluded
 // (its receipt is reversed) so the receivable reopens.
 export async function getCustomerReceivable(customerId: string) {
-  const [customer, creditSales, receipts, returns] = await Promise.all([
+  const [customer, creditSales, receipts, returns, rebates] = await Promise.all([
     prisma.customer.findUnique({ where: { id: customerId }, select: { openingBalance: true } }),
     prisma.sale.aggregate({
       where: { customerId, paymentAccount: { code: AR_ACCOUNT_CODE } },
@@ -52,6 +67,10 @@ export async function getCustomerReceivable(customerId: string) {
       where: { customerId, settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
+    prisma.customerRebate.aggregate({
+      where: { customerId, status: "APPLIED" },
+      _sum: { amount: true },
+    }),
   ]);
   return (
     Number(customer?.openingBalance ?? 0) +
@@ -59,7 +78,8 @@ export async function getCustomerReceivable(customerId: string) {
     Number(creditSales._sum.ppnAmount ?? 0) -
     Number(receipts._sum.amount ?? 0) -
     Number(returns._sum.totalAmount ?? 0) -
-    Number(returns._sum.ppnAmount ?? 0)
+    Number(returns._sum.ppnAmount ?? 0) -
+    Number(rebates._sum.amount ?? 0)
   );
 }
 
@@ -117,7 +137,7 @@ export async function listSuppliersWithPayables() {
 
 // AR aging for every customer (0–30 / 31–60 / 61–90 / 90+), computed in one pass.
 export async function listCustomerAging() {
-  const [customers, sales, receipts, returns] = await Promise.all([
+  const [customers, sales, receipts, returns, rebateCredits] = await Promise.all([
     prisma.customer.findMany({
       // Group by region: province, then city, then name. Customers with no
       // region set sort last.
@@ -142,6 +162,7 @@ export async function listCustomerAging() {
       where: { settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
+    appliedRebateCreditsByCustomer(),
   ]);
 
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
@@ -154,6 +175,8 @@ export async function listCustomerAging() {
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
     creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
+  for (const [cid, amt] of rebateCredits)
+    creditByCust.set(cid, (creditByCust.get(cid) ?? 0) + amt);
 
   return customers.map((c) => {
     const debits = salesByCust.get(c.id) ?? [];
@@ -179,7 +202,7 @@ export type CollectionTarget = {
 // Reuses the same open-item engine as the aging report, but tracks actual
 // days-past-due (not just 30-day buckets) and the oldest overdue invoice.
 export async function listCollectionTargets(): Promise<CollectionTarget[]> {
-  const [customers, sales, receipts, returns] = await Promise.all([
+  const [customers, sales, receipts, returns, rebateCredits] = await Promise.all([
     prisma.customer.findMany({
       orderBy: { name: "asc" },
       select: { id: true, name: true, phone: true, openingBalance: true },
@@ -198,6 +221,7 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
       where: { settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
+    appliedRebateCreditsByCustomer(),
   ]);
 
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
@@ -210,6 +234,8 @@ export async function listCollectionTargets(): Promise<CollectionTarget[]> {
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
     creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
+  for (const [cid, amt] of rebateCredits)
+    creditByCust.set(cid, (creditByCust.get(cid) ?? 0) + amt);
 
   const now = Date.now();
   const out: CollectionTarget[] = [];
@@ -277,7 +303,7 @@ export type CustomerArSummary = {
 // AR summary for EVERY customer (not just overdue), for the communication hub.
 // Same open-item engine as listCollectionTargets, without the past-due filter.
 export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
-  const [customers, sales, receipts, returns] = await Promise.all([
+  const [customers, sales, receipts, returns, rebateCredits] = await Promise.all([
     prisma.customer.findMany({
       orderBy: { name: "asc" },
       select: { id: true, name: true, phone: true, openingBalance: true },
@@ -296,6 +322,7 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
       where: { settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
+    appliedRebateCreditsByCustomer(),
   ]);
 
   const salesByCust = new Map<string, { due: Date | null; amount: number }[]>();
@@ -308,6 +335,8 @@ export async function listCustomerArSummary(): Promise<CustomerArSummary[]> {
   for (const r of receipts) creditByCust.set(r.customerId!, Number(r._sum.amount ?? 0));
   for (const r of returns)
     creditByCust.set(r.customerId, (creditByCust.get(r.customerId) ?? 0) + Number(r._sum.totalAmount ?? 0) + Number(r._sum.ppnAmount ?? 0));
+  for (const [cid, amt] of rebateCredits)
+    creditByCust.set(cid, (creditByCust.get(cid) ?? 0) + amt);
 
   const now = Date.now();
   return customers.map((c) => {
@@ -416,7 +445,7 @@ export type LedgerEntry = {
 
 // Kartu Piutang — a running-balance account statement for one customer.
 export async function getCustomerLedger(customerId: string) {
-  const [customer, sales, payments, returns] = await Promise.all([
+  const [customer, sales, payments, returns, rebates] = await Promise.all([
     prisma.customer.findUnique({ where: { id: customerId } }),
     prisma.sale.findMany({
       where: { customerId, paymentAccount: { code: AR_ACCOUNT_CODE } },
@@ -429,6 +458,10 @@ export async function getCustomerLedger(customerId: string) {
     prisma.salesReturn.findMany({
       where: { customerId, settledToAR: true },
       orderBy: { date: "asc" },
+    }),
+    prisma.customerRebate.findMany({
+      where: { customerId, status: "APPLIED" },
+      orderBy: { appliedAt: "asc" },
     }),
   ]);
 
@@ -449,6 +482,8 @@ export async function getCustomerLedger(customerId: string) {
     raw.push({ date: p.date, description: `Pembayaran (${p.method.toLowerCase()})`, ref: p.reference ?? p.instrumentNumber, debit: 0, credit: Number(p.amount), href: null });
   for (const r of returns)
     raw.push({ date: r.date, description: "Retur / Nota Kredit", ref: r.number, debit: 0, credit: Number(r.totalAmount) + Number(r.ppnAmount), href: `/returns/${r.id}` });
+  for (const rb of rebates)
+    raw.push({ date: rb.appliedAt ?? rb.updatedAt, description: `Rabat Volume ${rb.year} Q${rb.quarter}`, ref: null, debit: 0, credit: Number(rb.amount), href: "/rebates" });
 
   raw.sort((a, b) => a.date.getTime() - b.date.getTime());
   let balance = 0;
