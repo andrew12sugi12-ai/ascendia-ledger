@@ -7,8 +7,10 @@ import { listActiveSalesmen } from "@/server/services/salesmen.service";
 import { listMyOrders } from "@/server/services/orders.service";
 import { SalesmanOrderForm } from "@/components/salesman/order-form";
 import { ItemsButton } from "@/components/warehouse/items-button";
-import { formatIDR } from "@/lib/currency";
+import { StatCard } from "@/components/dashboard/cards";
+import { formatIDR, formatIDRCompact } from "@/lib/currency";
 import { Badge } from "@/components/ui/badge";
+import { Banknote, ClipboardList, Clock, Truck } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -64,11 +66,48 @@ export default async function SalesmanPage() {
   const statusLabel = (s: string) =>
     s === "PENDING" ? t.pending : s === "APPROVED" ? t.approved : s === "REJECTED" ? t.rejected : s === "DELIVERED" ? t.delivered : s;
 
+  // --- My performance this month (derived from my own orders) ---
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const ordersThisMonth = myOrders.filter((o) => new Date(o.createdAt) >= monthStart);
+  const salesThisMonth = ordersThisMonth
+    .filter((o) => o.status === "APPROVED" || o.status === "DELIVERED")
+    .reduce((sum, o) => sum + Number(o.totalAmount), 0);
+  const pendingCount = myOrders.filter((o) => o.status === "PENDING").length;
+  const awaitingDeliveryCount = myOrders.filter((o) => o.status === "APPROVED").length;
+
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
         <p className="text-sm text-muted-foreground">{t.subtitle}</p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label={t.salesMonth}
+          value={formatIDRCompact(salesThisMonth)}
+          icon={Banknote}
+          tint="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+        />
+        <StatCard
+          label={t.ordersMonth}
+          value={String(ordersThisMonth.length)}
+          icon={ClipboardList}
+          tint="bg-blue-500/10 text-blue-600 dark:text-blue-400"
+        />
+        <StatCard
+          label={t.pendingApproval}
+          value={String(pendingCount)}
+          icon={Clock}
+          tint="bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        />
+        <StatCard
+          label={t.awaitingDelivery}
+          value={String(awaitingDeliveryCount)}
+          icon={Truck}
+          tint="bg-violet-500/10 text-violet-600 dark:text-violet-400"
+        />
       </div>
 
       <SalesmanOrderForm
