@@ -58,16 +58,19 @@ export async function KartuLedger({
               <TableCell className="whitespace-nowrap">
                 {e.date.getTime() === 0 ? "—" : e.date.toLocaleDateString("id-ID")}
               </TableCell>
+              <TableCell>{e.description}</TableCell>
               <TableCell>
-                {e.href ? (
-                  <Link href={e.href} className="underline-offset-2 hover:underline">
-                    {e.description}
+                {e.href && e.ref ? (
+                  <Link
+                    href={e.href}
+                    className="text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+                  >
+                    {e.ref}
                   </Link>
                 ) : (
-                  e.description
+                  <span className="text-muted-foreground">{e.ref || "—"}</span>
                 )}
               </TableCell>
-              <TableCell className="text-muted-foreground">{e.ref || "—"}</TableCell>
               <TableCell className="text-right tabular-nums">
                 {e.debit ? formatIDR(e.debit) : ""}
               </TableCell>

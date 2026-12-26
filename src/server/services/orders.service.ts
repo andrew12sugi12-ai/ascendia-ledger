@@ -3,12 +3,13 @@ import { Prisma, JournalSourceType, SaleStatus } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import { InsufficientStockError } from "@/server/errors";
 import { logAudit } from "@/server/services/audit.service";
-import { ppnOn, PPN_ACCOUNTS } from "@/lib/company";
+import { ppnOn, PPN_ACCOUNTS, resolveSaleDiscount } from "@/lib/company";
 
 const INVENTORY_ACCOUNT_CODE = "1200";
 const SALES_REVENUE_ACCOUNT_CODE = "4000";
 const COGS_ACCOUNT_CODE = "5000";
 const AR_ACCOUNT_CODE = "1100"; // Piutang Dagang — salesman orders are on credit
+const SALES_DISCOUNT_ACCOUNT_CODE = "4900"; // Retur & Potongan Penjualan
 
 type Tx = Prisma.TransactionClient;
 
@@ -19,6 +20,9 @@ export type DraftOrderInput = {
   createdById: string;
   // Toko wants a Faktur Pajak: carry 11% output VAT (posted at approval).
   isPpn?: boolean;
+  // Whole-nota discount (potongan): % of subtotal OR a fixed Rupiah amount.
+  discountRatePct?: number | null;
+  discountAmount?: number | null;
   lines: { productId: string; quantity: number; unitPrice: number }[];
 };
 
@@ -100,7 +104,13 @@ export async function createDraftOrder(input: DraftOrderInput) {
       await reserveTx(tx, l.productId, l.quantity);
     }
 
-    const totalAmount = saleLines.reduce((s, l) => s.plus(l.lineTotal), new Prisma.Decimal(0));
+    const subtotal = saleLines.reduce((s, l) => s.plus(l.lineTotal), new Prisma.Decimal(0));
+    const resolvedDiscount = resolveSaleDiscount(subtotal.toNumber(), {
+      discountRatePct: input.discountRatePct,
+      discountAmount: input.discountAmount,
+    });
+    const discountAmount = new Prisma.Decimal(resolvedDiscount.amount);
+    const totalAmount = subtotal.minus(discountAmount); // net goods, after potongan
     const isPpn = !!input.isPpn;
     const ppnAmount = new Prisma.Decimal(isPpn ? ppnOn(totalAmount.toNumber()) : 0);
 
@@ -112,6 +122,8 @@ export async function createDraftOrder(input: DraftOrderInput) {
         reference: input.reference || null,
         paymentAccountId: ar.id,
         totalAmount,
+        discountAmount,
+        discountRatePct: resolvedDiscount.ratePct,
         totalCOGS: new Prisma.Decimal(0),
         isPpn,
         ppnAmount,
@@ -205,6 +217,10 @@ export async function approveOrder(saleId: string, approverId: string) {
     // revenue stays net; PPN sits in its own liability account.
     const ppnAmount = new Prisma.Decimal(sale.ppnAmount);
     const grossAmount = sale.totalAmount.plus(ppnAmount);
+    // Potongan: revenue is credited gross (net + discount); the discount is a
+    // contra-revenue debit, so net revenue = totalAmount.
+    const discountAmount = new Prisma.Decimal(sale.discountAmount);
+    const grossRevenue = sale.totalAmount.plus(discountAmount);
     let ppnAccountId: string | null = null;
     if (sale.isPpn && ppnAmount.greaterThan(0)) {
       const ppnAccount = await tx.account.findUnique({ where: { code: PPN_ACCOUNTS.keluaran } });
@@ -212,6 +228,14 @@ export async function approveOrder(saleId: string, approverId: string) {
         throw new Error(`PPN Keluaran (${PPN_ACCOUNTS.keluaran}) account is not configured`);
       }
       ppnAccountId = ppnAccount.id;
+    }
+    let discountAccountId: string | null = null;
+    if (discountAmount.greaterThan(0)) {
+      const discountAccount = await tx.account.findUnique({ where: { code: SALES_DISCOUNT_ACCOUNT_CODE } });
+      if (!discountAccount) {
+        throw new Error(`Potongan Penjualan (${SALES_DISCOUNT_ACCOUNT_CODE}) account is not configured`);
+      }
+      discountAccountId = discountAccount.id;
     }
 
     const revenueEntry = await createJournalEntry(
@@ -223,7 +247,10 @@ export async function approveOrder(saleId: string, approverId: string) {
         createdById: approverId,
         lines: [
           { accountId: sale.paymentAccountId, debit: grossAmount.toNumber(), credit: 0 },
-          { accountId: revenueAccount.id, debit: 0, credit: sale.totalAmount.toNumber() },
+          { accountId: revenueAccount.id, debit: 0, credit: grossRevenue.toNumber() },
+          ...(discountAccountId
+            ? [{ accountId: discountAccountId, debit: discountAmount.toNumber(), credit: 0, description: "Potongan penjualan (nota)" }]
+            : []),
           ...(ppnAccountId
             ? [{ accountId: ppnAccountId, debit: 0, credit: ppnAmount.toNumber() }]
             : []),

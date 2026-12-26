@@ -92,6 +92,14 @@ export default async function StatementPage({
               </td>
             </tr>
           )}
+          {st.rebateCredits.map((rc, i) => (
+            <tr key={`rc-${i}`} className="text-muted-foreground">
+              <td colSpan={3} className="text-right">
+                {rc.label} (potongan)
+              </td>
+              <td className="text-right">−{formatIDR(rc.amount)}</td>
+            </tr>
+          ))}
           <tr>
             <td colSpan={3} className="text-right font-semibold">
               Total Tagihan

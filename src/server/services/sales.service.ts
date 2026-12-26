@@ -2,11 +2,12 @@ import { prisma } from "@/lib/prisma";
 import { Prisma, JournalSourceType } from "@/generated/prisma";
 import { createJournalEntry } from "@/server/services/journal.service";
 import { InsufficientStockError } from "@/server/errors";
-import { ppnOn, PPN_ACCOUNTS } from "@/lib/company";
+import { ppnOn, PPN_ACCOUNTS, resolveSaleDiscount } from "@/lib/company";
 
 const INVENTORY_ACCOUNT_CODE = "1200";
 const SALES_REVENUE_ACCOUNT_CODE = "4000";
 const COGS_ACCOUNT_CODE = "5000";
+const SALES_DISCOUNT_ACCOUNT_CODE = "4900"; // Retur & Potongan Penjualan
 
 export type RecordSaleInput = {
   date: Date;
@@ -19,6 +20,9 @@ export type RecordSaleInput = {
   // PPN: when true, add an 11%-effective output VAT and (optionally) its NSFP.
   isPpn?: boolean;
   fakturNumber?: string | null;
+  // Whole-nota discount (potongan): a % of the subtotal OR a fixed Rupiah amount.
+  discountRatePct?: number | null;
+  discountAmount?: number | null;
   lines: { productId: string; quantity: number; unitPrice: number }[];
 };
 
@@ -172,11 +176,20 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
     });
   }
 
-  const totalAmount = saleLines.reduce((sum, l) => sum.plus(l.lineTotal), new Prisma.Decimal(0));
+  const subtotal = saleLines.reduce((sum, l) => sum.plus(l.lineTotal), new Prisma.Decimal(0));
   const totalCOGS = saleLines.reduce((sum, l) => sum.plus(l.lineCOGS), new Prisma.Decimal(0));
 
-  // PPN (output VAT). Held in its own account so revenue stays net of tax; the
-  // customer (AR) / cash owes goods + PPN.
+  // Whole-nota discount (potongan): resolve the % or fixed amount against the
+  // gross subtotal. Net goods value (= revenue, = stored totalAmount) is after it.
+  const resolvedDiscount = resolveSaleDiscount(subtotal.toNumber(), {
+    discountRatePct: input.discountRatePct,
+    discountAmount: input.discountAmount,
+  });
+  const discountAmount = new Prisma.Decimal(resolvedDiscount.amount);
+  const totalAmount = subtotal.minus(discountAmount);
+
+  // PPN (output VAT) is charged on the NET (after potongan). Held in its own
+  // account so revenue stays net of tax; the customer (AR) / cash owes goods + PPN.
   const isPpn = !!input.isPpn;
   const ppnAmount = new Prisma.Decimal(isPpn ? ppnOn(totalAmount.toNumber()) : 0);
   const grossAmount = totalAmount.plus(ppnAmount);
@@ -192,6 +205,17 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
     ppnAccountId = ppnAccount.id;
   }
 
+  let discountAccountId: string | null = null;
+  if (discountAmount.greaterThan(0)) {
+    const discountAccount = await tx.account.findUnique({
+      where: { code: SALES_DISCOUNT_ACCOUNT_CODE },
+    });
+    if (!discountAccount) {
+      throw new Error(`Potongan Penjualan (${SALES_DISCOUNT_ACCOUNT_CODE}) account is not configured`);
+    }
+    discountAccountId = discountAccount.id;
+  }
+
   const revenueEntry = await createJournalEntry(
     {
       date: input.date,
@@ -200,10 +224,14 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
       sourceType: JournalSourceType.SALE_REVENUE,
       createdById: input.createdById,
       lines: [
-        // What the customer owes / pays: goods + PPN.
+        // What the customer owes / pays: net goods + PPN.
         { accountId: input.paymentAccountId, debit: grossAmount.toNumber(), credit: 0 },
-        // Revenue is the net goods value only.
-        { accountId: revenueAccount.id, debit: 0, credit: totalAmount.toNumber() },
+        // Revenue is credited at the GROSS goods value...
+        { accountId: revenueAccount.id, debit: 0, credit: subtotal.toNumber() },
+        // ...and the potongan is a contra-revenue debit, so net revenue = total.
+        ...(discountAccountId
+          ? [{ accountId: discountAccountId, debit: discountAmount.toNumber(), credit: 0, description: "Potongan penjualan (nota)" }]
+          : []),
         // Output VAT, owed to DJP.
         ...(ppnAccountId
           ? [{ accountId: ppnAccountId, debit: 0, credit: ppnAmount.toNumber() }]
@@ -237,6 +265,8 @@ export async function recordSaleTx(tx: Tx, input: RecordSaleInput) {
       paymentAccountId: input.paymentAccountId,
       reference: input.reference,
       totalAmount,
+      discountAmount,
+      discountRatePct: resolvedDiscount.ratePct,
       totalCOGS,
       isPpn,
       ppnAmount,

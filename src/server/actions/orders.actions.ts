@@ -25,6 +25,8 @@ const draftOrderSchema = z.object({
   salesmanId: z.string().optional().nullable(),
   reference: z.string().max(120).optional().nullable(),
   isPpn: z.boolean().optional(),
+  discountRatePct: z.number().min(0).max(100).optional().nullable(),
+  discountAmount: z.number().min(0).optional().nullable(),
   lines: z
     .array(
       z.object({

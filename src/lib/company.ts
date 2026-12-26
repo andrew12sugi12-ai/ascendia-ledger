@@ -58,6 +58,25 @@ export function ppnDpp(netAmount: number): number {
 }
 
 /**
+ * Resolve a whole-nota discount (potongan) against a gross subtotal. Accepts
+ * EITHER a percentage of the subtotal OR a fixed Rupiah amount; the percentage
+ * wins when both are given. The result is rounded to whole rupiah and capped at
+ * the subtotal (a discount can never exceed the goods value).
+ */
+export function resolveSaleDiscount(
+  subtotal: number,
+  input: { discountRatePct?: number | null; discountAmount?: number | null }
+): { amount: number; ratePct: number | null } {
+  const pct = input.discountRatePct;
+  if (pct != null && pct > 0) {
+    const amount = Math.max(0, Math.min(Math.round((subtotal * pct) / 100), subtotal));
+    return { amount, ratePct: pct };
+  }
+  const amount = Math.max(0, Math.min(Math.round(input.discountAmount ?? 0), subtotal));
+  return { amount, ratePct: null };
+}
+
+/**
  * The GL accounts PPN flows through (seeded in prisma/seed.ts). Referenced by
  * code so the posting logic never hard-codes a magic string:
  *  - masukan  (1300, asset)     — input VAT paid on purchases, claimable

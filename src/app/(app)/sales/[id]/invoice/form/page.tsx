@@ -30,7 +30,10 @@ export default async function SaleInvoiceFormPage({
   const sale = await getSale(id);
   if (!sale) notFound();
 
-  const total = Number(sale.totalAmount);
+  const total = Number(sale.totalAmount); // net goods, after potongan
+  const discount = Number(sale.discountAmount);
+  const discountRatePct = sale.discountRatePct != null ? Number(sale.discountRatePct) : null;
+  const subtotal = total + discount; // gross goods
   const ppn = Number(sale.ppnAmount);
   const grossTotal = total + ppn;
   const fmtDate = (d: Date | null) =>
@@ -108,14 +111,31 @@ export default async function SaleInvoiceFormPage({
           ))}
         </tbody>
         <tfoot>
+          <tr>
+            <td colSpan={5} className="text-right">
+              {dict.sales.subtotal}
+            </td>
+            <td className="text-right">{formatIDR(subtotal)}</td>
+          </tr>
+          {discount > 0 && (
+            <tr>
+              <td colSpan={5} className="text-right">
+                {dict.sales.discountLine}
+                {discountRatePct != null ? ` (${discountRatePct}%)` : ""}
+              </td>
+              <td className="text-right">−{formatIDR(discount)}</td>
+            </tr>
+          )}
           {sale.isPpn ? (
             <>
-              <tr>
-                <td colSpan={5} className="text-right">
-                  {dict.sales.subtotal}
-                </td>
-                <td className="text-right">{formatIDR(total)}</td>
-              </tr>
+              {discount > 0 && (
+                <tr>
+                  <td colSpan={5} className="text-right">
+                    {dict.sales.dppLine}
+                  </td>
+                  <td className="text-right">{formatIDR(total)}</td>
+                </tr>
+              )}
               <tr>
                 <td colSpan={5} className="text-right text-muted-foreground">
                   {r.dpp} (11/12)

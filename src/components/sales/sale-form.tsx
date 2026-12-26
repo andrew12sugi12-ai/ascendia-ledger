@@ -12,7 +12,7 @@ import { saleSchema, type SaleInput } from "@/lib/validation/sale";
 import { recordSaleAction } from "@/server/actions/sales.actions";
 import { updateSaleAction } from "@/server/actions/admin.actions";
 import { formatIDR } from "@/lib/currency";
-import { ppnOn } from "@/lib/company";
+import { ppnOn, resolveSaleDiscount } from "@/lib/company";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -100,8 +100,20 @@ export function SaleForm({
   const lines = form.watch("lines");
   const total = lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
   const isPpn = form.watch("isPpn");
-  const ppn = isPpn ? ppnOn(total) : 0;
-  const grandTotal = total + ppn;
+
+  // Whole-nota discount (potongan): entered as a % of subtotal or a fixed amount.
+  const discountRatePct = form.watch("discountRatePct");
+  const discountAmountInput = form.watch("discountAmount");
+  const [discountMode, setDiscountMode] = useState<"none" | "percent" | "nominal">(
+    defaultValues?.discountRatePct ? "percent" : defaultValues?.discountAmount ? "nominal" : "none"
+  );
+  const discount = resolveSaleDiscount(total, {
+    discountRatePct: discountRatePct ?? null,
+    discountAmount: discountAmountInput ?? null,
+  });
+  const net = total - discount.amount;
+  const ppn = isPpn ? ppnOn(net) : 0;
+  const grandTotal = net + ppn;
 
   const watchedCustomerId = form.watch("customerId");
   const watchedAccountId = form.watch("paymentAccountId");
@@ -113,7 +125,7 @@ export function SaleForm({
   const creditReasons: string[] = [];
   if (isCreditSale && credit) {
     if (credit.cashOnly) creditReasons.push(c.reasonCashOnly);
-    if (credit.creditLimit > 0 && credit.receivable + total > credit.creditLimit + 0.005)
+    if (credit.creditLimit > 0 && credit.receivable + net > credit.creditLimit + 0.005)
       creditReasons.push(c.reasonOverLimit);
     if (credit.hasOverdue) creditReasons.push(c.reasonOverdue);
   }
@@ -331,7 +343,7 @@ export function SaleForm({
               <div className="flex items-center justify-between gap-4">
                 <span className="text-muted-foreground">{c.availableAfterSale}</span>
                 <span className="tabular-nums font-medium">
-                  {formatIDR(credit.creditLimit - credit.receivable - total)}
+                  {formatIDR(credit.creditLimit - credit.receivable - net)}
                 </span>
               </div>
             )}
@@ -495,11 +507,76 @@ export function SaleForm({
           )}
         </div>
 
+        {/* Whole-nota discount (potongan): percentage or fixed amount. */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <FormLabel>{dict.sales.discountLabel}</FormLabel>
+            <Select
+              value={discountMode}
+              onValueChange={(v) => {
+                const mode = (v as "none" | "percent" | "nominal") ?? "none";
+                setDiscountMode(mode);
+                form.setValue("discountRatePct", undefined);
+                form.setValue("discountAmount", undefined);
+              }}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">{dict.sales.discountNone}</SelectItem>
+                <SelectItem value="percent">{dict.sales.discountPercent}</SelectItem>
+                <SelectItem value="nominal">{dict.sales.discountNominal}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">{dict.sales.discountHelp}</p>
+          </div>
+          {discountMode === "percent" && (
+            <div className="space-y-1.5">
+              <FormLabel>%</FormLabel>
+              <Input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                value={discountRatePct ?? ""}
+                onChange={(e) =>
+                  form.setValue("discountRatePct", e.target.value === "" ? undefined : Number(e.target.value))
+                }
+              />
+            </div>
+          )}
+          {discountMode === "nominal" && (
+            <div className="space-y-1.5">
+              <FormLabel>Rp</FormLabel>
+              <CurrencyInput
+                value={discountAmountInput}
+                onValueChange={(v) => form.setValue("discountAmount", v)}
+              />
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-col items-end gap-1 rounded-md border p-4 text-sm">
           <div className="flex w-full max-w-xs justify-between">
             <span className="text-muted-foreground">{dict.sales.subtotal}</span>
             <span>{formatIDR(total)}</span>
           </div>
+          {discount.amount > 0 && (
+            <>
+              <div className="flex w-full max-w-xs justify-between text-red-600 dark:text-red-400">
+                <span>
+                  {dict.sales.discountLine}
+                  {discount.ratePct != null ? ` (${discount.ratePct}%)` : ""}
+                </span>
+                <span>−{formatIDR(discount.amount)}</span>
+              </div>
+              <div className="flex w-full max-w-xs justify-between">
+                <span className="text-muted-foreground">{dict.sales.dppLine}</span>
+                <span>{formatIDR(net)}</span>
+              </div>
+            </>
+          )}
           {isPpn && (
             <div className="flex w-full max-w-xs justify-between">
               <span className="text-muted-foreground">{dict.sales.ppnLine}</span>

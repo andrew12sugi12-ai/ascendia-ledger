@@ -46,7 +46,10 @@ export async function GET(
   if (docType === "invoice") {
     const sale = await getSale(id);
     if (!sale) return new NextResponse("Not found", { status: 404 });
-    const total = Number(sale.totalAmount);
+    const total = Number(sale.totalAmount); // net goods, after potongan
+    const discount = Number(sale.discountAmount);
+    const subtotal = total + discount; // gross goods
+    const discountRatePct = sale.discountRatePct != null ? Number(sale.discountRatePct) : null;
     const ppn = Number(sale.ppnAmount);
     const gross = total + ppn;
     const code = sale.reference || sale.id.slice(0, 8).toUpperCase();
@@ -70,7 +73,10 @@ export async function GET(
         unitPrice: formatIDR(l.unitPrice),
         lineTotal: formatIDR(l.lineTotal),
       })),
-      subtotal: formatIDR(total),
+      subtotal: formatIDR(subtotal),
+      discount: discount > 0 ? formatIDR(discount) : undefined,
+      discountRatePct: discount > 0 ? discountRatePct : null,
+      net: discount > 0 ? formatIDR(total) : undefined,
       dpp: sale.isPpn ? formatIDR(ppnDpp(total)) : undefined,
       ppn: sale.isPpn ? formatIDR(ppn) : undefined,
       total: formatIDR(gross),
@@ -147,6 +153,10 @@ export async function GET(
         dueDate: it.dueDate ? dmy(it.dueDate) : "—",
         overdue: !!it.dueDate && it.dueDate.getTime() < now,
         amount: formatIDR(it.open),
+      })),
+      rebateCredits: st.rebateCredits.map((rc) => ({
+        label: rc.label,
+        amount: formatIDR(rc.amount),
       })),
       total: formatIDR(st.total),
       terbilang: terbilangRupiah(st.total),

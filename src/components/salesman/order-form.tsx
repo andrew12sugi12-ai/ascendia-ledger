@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { createDraftOrderAction } from "@/server/actions/orders.actions";
 import { formatIDR } from "@/lib/currency";
-import { ppnOn } from "@/lib/company";
+import { ppnOn, resolveSaleDiscount } from "@/lib/company";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,6 +50,9 @@ export function SalesmanOrderForm({
   const [salesmanId, setSalesmanId] = useState("");
   const [reference, setReference] = useState("");
   const [isPpn, setIsPpn] = useState(false);
+  const [discountMode, setDiscountMode] = useState<"none" | "percent" | "nominal">("none");
+  const [discountPct, setDiscountPct] = useState("");
+  const [discountNominal, setDiscountNominal] = useState<number | undefined>(undefined);
   const [lines, setLines] = useState<Line[]>([{ productId: "", quantity: 1, unitPrice: 0 }]);
   const [busy, setBusy] = useState(false);
 
@@ -62,8 +65,13 @@ export function SalesmanOrderForm({
   };
 
   const total = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
-  const ppn = isPpn ? ppnOn(total) : 0;
-  const grandTotal = total + ppn;
+  const discount = resolveSaleDiscount(total, {
+    discountRatePct: discountMode === "percent" && discountPct ? Number(discountPct) : null,
+    discountAmount: discountMode === "nominal" ? discountNominal ?? null : null,
+  });
+  const net = total - discount.amount;
+  const ppn = isPpn ? ppnOn(net) : 0;
+  const grandTotal = net + ppn;
 
   function setLine(i: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -92,6 +100,8 @@ export function SalesmanOrderForm({
         salesmanId: salesmanId || null,
         reference: reference || null,
         isPpn,
+        discountRatePct: discountMode === "percent" && discountPct ? Number(discountPct) : null,
+        discountAmount: discountMode === "nominal" ? discountNominal ?? null : null,
         lines: lines.map((l) => ({
           productId: l.productId,
           quantity: Number(l.quantity),
@@ -107,6 +117,9 @@ export function SalesmanOrderForm({
       setSalesmanId("");
       setReference("");
       setIsPpn(false);
+      setDiscountMode("none");
+      setDiscountPct("");
+      setDiscountNominal(undefined);
       setLines([{ productId: "", quantity: 1, unitPrice: 0 }]);
       router.refresh();
     } catch {
@@ -174,6 +187,50 @@ export function SalesmanOrderForm({
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-1.5">
+          <Label>{dict.sales.discountLabel}</Label>
+          <Select
+            items={{
+              none: dict.sales.discountNone,
+              percent: dict.sales.discountPercent,
+              nominal: dict.sales.discountNominal,
+            }}
+            value={discountMode}
+            onValueChange={(v) => {
+              setDiscountMode((v as "none" | "percent" | "nominal") ?? "none");
+              setDiscountPct("");
+              setDiscountNominal(undefined);
+            }}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{dict.sales.discountNone}</SelectItem>
+              <SelectItem value="percent">{dict.sales.discountPercent}</SelectItem>
+              <SelectItem value="nominal">{dict.sales.discountNominal}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {discountMode === "percent" && (
+          <div className="space-y-1.5">
+            <Label>%</Label>
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              value={discountPct}
+              onChange={(e) => setDiscountPct(e.target.value)}
+            />
+          </div>
+        )}
+        {discountMode === "nominal" && (
+          <div className="space-y-1.5">
+            <Label>Rp</Label>
+            <CurrencyInput value={discountNominal} onValueChange={setDiscountNominal} />
+          </div>
+        )}
       </div>
 
       <div className="space-y-2">
@@ -234,9 +291,12 @@ export function SalesmanOrderForm({
 
       <div className="flex items-center justify-between border-t pt-4">
         <span className="text-sm font-medium">
-          {isPpn
-            ? `${t.total}: ${formatIDR(grandTotal)} (${dict.sales.subtotal} ${formatIDR(total)} + ${dict.sales.ppnLine} ${formatIDR(ppn)})`
-            : `${t.total}: ${formatIDR(total)}`}
+          {`${t.total}: ${formatIDR(grandTotal)}`}
+          <span className="ml-2 font-normal text-muted-foreground">
+            ({dict.sales.subtotal} {formatIDR(total)}
+            {discount.amount > 0 ? ` − ${dict.sales.discountLine} ${formatIDR(discount.amount)}` : ""}
+            {isPpn ? ` + ${dict.sales.ppnLine} ${formatIDR(ppn)}` : ""})
+          </span>
         </span>
         <Button type="button" disabled={!canSubmit} onClick={onSubmit}>
           {busy ? dict.common.saving : t.submitOrder}

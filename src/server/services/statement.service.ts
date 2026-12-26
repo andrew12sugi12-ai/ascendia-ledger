@@ -18,9 +18,15 @@ export type StatementItem = {
   open: number; // remaining after FIFO credits
 };
 
+export type StatementCredit = {
+  label: string;
+  amount: number;
+};
+
 export type CustomerStatement = {
   customer: { id: string; name: string; address: string | null; phone: string | null };
   items: StatementItem[];
+  rebateCredits: StatementCredit[]; // applied volume rebates netted into the balance
   total: number; // sum of open items (= current receivable)
   count: number;
   asOf: Date;
@@ -49,18 +55,25 @@ export async function getCustomerStatement(customerId: string): Promise<Customer
       where: { customerId, settledToAR: true },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
-    prisma.customerRebate.aggregate({
+    prisma.customerRebate.findMany({
       where: { customerId, status: "APPLIED" },
-      _sum: { amount: true },
+      select: { year: true, quarter: true, amount: true, appliedAt: true },
+      orderBy: [{ year: "asc" }, { quarter: "asc" }],
     }),
   ]);
   if (!customer) return null;
+
+  const rebateCredits: StatementCredit[] = rebates.map((rb) => ({
+    label: `Rabat Volume ${rb.year} Q${rb.quarter}`,
+    amount: Number(rb.amount),
+  }));
+  const rebateTotal = rebateCredits.reduce((s, r) => s + r.amount, 0);
 
   const credits =
     Number(receipts._sum.amount ?? 0) +
     Number(returns._sum.totalAmount ?? 0) +
     Number(returns._sum.ppnAmount ?? 0) +
-    Number(rebates._sum.amount ?? 0);
+    rebateTotal;
 
   const debits: Omit<StatementItem, "open">[] = [];
   const opening = Number(customer.openingBalance ?? 0);
@@ -94,6 +107,7 @@ export async function getCustomerStatement(customerId: string): Promise<Customer
   return {
     customer: { id: customer.id, name: customer.name, address: customer.address, phone: customer.phone },
     items,
+    rebateCredits,
     total,
     count: items.length,
     asOf: new Date(),

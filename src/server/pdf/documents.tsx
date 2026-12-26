@@ -75,6 +75,9 @@ export interface InvoicePdfData {
   customer: { name: string; address?: string; phone?: string; npwp?: string };
   lines: { sku: string; name: string; qty: string; unitPrice: string; lineTotal: string }[];
   subtotal: string;
+  discount?: string;
+  discountRatePct?: number | null;
+  net?: string; // net after discount (DPP before PPN), when a discount applies
   dpp?: string;
   ppn?: string;
   total: string;
@@ -125,12 +128,31 @@ export function invoicePdf(d: InvoicePdfData): Pdf {
               <Text style={[s.cellR, { width: "18%" }]}>{l.lineTotal}</Text>
             </View>
           ))}
-          {d.isPpn ? (
+          {d.discount ? (
             <>
               <View style={s.tr}>
                 <Text style={[s.cellR, { width: "82%" }]}>Subtotal</Text>
                 <Text style={[s.cellR, { width: "18%" }]}>{d.subtotal}</Text>
               </View>
+              <View style={s.tr}>
+                <Text style={[s.cellR, { width: "82%" }]}>
+                  Potongan{d.discountRatePct != null ? ` (${d.discountRatePct}%)` : ""}
+                </Text>
+                <Text style={[s.cellR, { width: "18%" }]}>-{d.discount}</Text>
+              </View>
+              <View style={s.tr}>
+                <Text style={[s.cellR, { width: "82%" }]}>{d.isPpn ? "DPP (netto)" : "Netto"}</Text>
+                <Text style={[s.cellR, { width: "18%" }]}>{d.net}</Text>
+              </View>
+            </>
+          ) : (
+            <View style={s.tr}>
+              <Text style={[s.cellR, { width: "82%" }]}>Subtotal</Text>
+              <Text style={[s.cellR, { width: "18%" }]}>{d.subtotal}</Text>
+            </View>
+          )}
+          {d.isPpn ? (
+            <>
               <View style={s.tr}>
                 <Text style={[s.cellR, { width: "82%" }, s.muted]}>DPP (11/12)</Text>
                 <Text style={[s.cellR, { width: "18%" }, s.muted]}>{d.dpp}</Text>
@@ -295,6 +317,7 @@ export interface StatementPdfData {
   asOf: string;
   customer: { name: string; address?: string; phone?: string };
   items: { no: string; date: string; dueDate: string; overdue: boolean; amount: string }[];
+  rebateCredits?: { label: string; amount: string }[];
   total: string;
   terbilang: string;
 }
@@ -335,11 +358,22 @@ export function statementPdf(d: StatementPdfData): Pdf {
               <Text style={[s.cellR, { width: "24%" }]}>{it.amount}</Text>
             </View>
           ))}
+          {d.rebateCredits?.map((rc, i) => (
+            <View style={s.tr} key={`rc-${i}`}>
+              <Text style={[s.cellR, { width: "76%" }, s.muted]}>{rc.label} (potongan)</Text>
+              <Text style={[s.cellR, { width: "24%" }, s.muted]}>-{rc.amount}</Text>
+            </View>
+          ))}
           <View style={s.tr}>
             <Text style={[s.cellR, { width: "76%" }, s.bold]}>Total Tagihan</Text>
             <Text style={[s.cellR, { width: "24%" }, s.bold]}>{d.total}</Text>
           </View>
         </View>
+        {d.rebateCredits && d.rebateCredits.length > 0 ? (
+          <Text style={[s.xs, { marginTop: 4 }]}>
+            Potongan rabat volume telah diperhitungkan pada total di atas.
+          </Text>
+        ) : null}
         <Text style={{ marginTop: 8 }}>
           <Text style={s.muted}>Terbilang: </Text>
           <Text style={s.italic}>{d.terbilang}</Text>

@@ -809,9 +809,14 @@ model Sale {
   reference             String?
   paymentAccountId      String
   paymentAccount        Account      @relation("SalePaymentAccount", fields: [paymentAccountId], references: [id])
-  // Net goods subtotal (revenue). PPN is held separately so revenue reporting
-  // stays exclusive of tax; the customer owes totalAmount + ppnAmount.
+  // Net goods subtotal AFTER any whole-nota discount (revenue). The gross
+  // subtotal is totalAmount + discountAmount. PPN is held separately and is
+  // charged on this net; the customer owes totalAmount + ppnAmount.
   totalAmount           Decimal      @db.Decimal(18, 2)
+  // Whole-nota discount (potongan). discountAmount is the resolved Rupiah value;
+  // discountRatePct records the % when the discount was entered as a rate.
+  discountAmount        Decimal      @default(0) @db.Decimal(18, 2)
+  discountRatePct       Decimal?     @db.Decimal(7, 4)
   totalCOGS             Decimal      @db.Decimal(18, 2)
   // PPN (output VAT). isPpn = this sale carries a Faktur Pajak; ppnAmount is the
   // 11%-effective tax; fakturNumber is the NSFP (entered from Coretax).

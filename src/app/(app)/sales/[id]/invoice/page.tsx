@@ -40,7 +40,10 @@ export default async function SaleInvoicePage({
   const sale = await getSale(id);
   if (!sale) notFound();
 
-  const total = Number(sale.totalAmount);
+  const total = Number(sale.totalAmount); // net goods, after potongan
+  const discount = Number(sale.discountAmount);
+  const discountRatePct = sale.discountRatePct != null ? Number(sale.discountRatePct) : null;
+  const subtotal = total + discount; // gross goods
   const ppn = Number(sale.ppnAmount);
   const grossTotal = total + ppn;
   const fmtDate = (d: Date | null) =>
@@ -123,14 +126,31 @@ export default async function SaleInvoicePage({
           ))}
         </TableBody>
         <TableFooter>
+          <TableRow>
+            <TableCell colSpan={4} className="text-right">
+              {dict.sales.subtotal}
+            </TableCell>
+            <TableCell className="text-right">{formatIDR(subtotal)}</TableCell>
+          </TableRow>
+          {discount > 0 && (
+            <TableRow>
+              <TableCell colSpan={4} className="text-right">
+                {dict.sales.discountLine}
+                {discountRatePct != null ? ` (${discountRatePct}%)` : ""}
+              </TableCell>
+              <TableCell className="text-right">−{formatIDR(discount)}</TableCell>
+            </TableRow>
+          )}
           {sale.isPpn ? (
             <>
-              <TableRow>
-                <TableCell colSpan={4} className="text-right">
-                  {dict.sales.subtotal}
-                </TableCell>
-                <TableCell className="text-right">{formatIDR(total)}</TableCell>
-              </TableRow>
+              {discount > 0 && (
+                <TableRow>
+                  <TableCell colSpan={4} className="text-right">
+                    {dict.sales.dppLine}
+                  </TableCell>
+                  <TableCell className="text-right">{formatIDR(total)}</TableCell>
+                </TableRow>
+              )}
               <TableRow>
                 <TableCell colSpan={4} className="text-right text-muted-foreground">
                   {dict.reports.dpp} (11/12)

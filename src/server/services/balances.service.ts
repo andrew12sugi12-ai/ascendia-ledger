@@ -477,13 +477,13 @@ export async function getCustomerLedger(customerId: string) {
     });
   }
   for (const s of sales)
-    raw.push({ date: s.date, description: "Penjualan", ref: s.reference, debit: Number(s.totalAmount) + Number(s.ppnAmount), credit: 0, href: `/sales/${s.id}` });
+    raw.push({ date: s.date, description: "Penjualan", ref: s.reference || s.id.slice(0, 8).toUpperCase(), debit: Number(s.totalAmount) + Number(s.ppnAmount), credit: 0, href: `/sales/${s.id}/invoice` });
   for (const p of payments)
     raw.push({ date: p.date, description: `Pembayaran (${p.method.toLowerCase()})`, ref: p.reference ?? p.instrumentNumber, debit: 0, credit: Number(p.amount), href: null });
   for (const r of returns)
     raw.push({ date: r.date, description: "Retur / Nota Kredit", ref: r.number, debit: 0, credit: Number(r.totalAmount) + Number(r.ppnAmount), href: `/returns/${r.id}` });
   for (const rb of rebates)
-    raw.push({ date: rb.appliedAt ?? rb.updatedAt, description: `Rabat Volume ${rb.year} Q${rb.quarter}`, ref: null, debit: 0, credit: Number(rb.amount), href: "/rebates" });
+    raw.push({ date: rb.appliedAt ?? rb.updatedAt, description: `Rabat Volume ${rb.year} Q${rb.quarter}`, ref: null, debit: 0, credit: Number(rb.amount), href: null });
 
   raw.sort((a, b) => a.date.getTime() - b.date.getTime());
   let balance = 0;
