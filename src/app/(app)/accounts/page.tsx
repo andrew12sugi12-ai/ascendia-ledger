@@ -1,11 +1,9 @@
-import { listAccounts } from "@/server/services/accounts.service";
-import { getDict } from "@/lib/i18n/server";
 import { auth } from "@/auth";
-import { deleteAccountAction } from "@/server/actions/admin.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
-import { LinkButton } from "@/components/ui/link-button";
-import { Badge } from "@/components/ui/badge";
 import { Linkify } from "@/components/shared/linkify";
+import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
+import { SearchBox } from "@/components/ui/search-box";
 import {
   Table,
   TableBody,
@@ -14,69 +12,96 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getDict } from "@/lib/i18n/server";
+import { deleteAccountAction } from "@/server/actions/accounts.actions";
+import { listAccounts } from "@/server/services/accounts.service";
+import { isPostingAccount } from "@/server/services/posting-accounts";
 
-export default async function AccountsPage() {
-  const dict = await getDict();
-  const session = await auth();
+export default async function AccountsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [dict, session, accounts, { q = "" }] = await Promise.all([
+    getDict(),
+    auth(),
+    listAccounts(),
+    searchParams,
+  ]);
+  const t = dict.accounts;
   const isAdmin = session?.user.role === "ADMIN";
-  const accounts = await listAccounts();
+  const wanted = q.trim().toLowerCase();
+  const rows = accounts.filter((a) => `${a.code} ${a.name}`.toLowerCase().includes(wanted));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">{dict.accounts.title}</h1>
-        <LinkButton href="/accounts/new">{dict.accounts.newAccount}</LinkButton>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+        <LinkButton href="/accounts/new">{t.newAccount}</LinkButton>
       </div>
-
+      <SearchBox placeholder={t.searchHint} />
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{dict.common.code}</TableHead>
+            <TableHead className="w-20">{dict.common.code}</TableHead>
             <TableHead>{dict.common.name}</TableHead>
-            <TableHead>{dict.common.type}</TableHead>
-            <TableHead>{dict.accounts.normalBalance}</TableHead>
-            <TableHead>{dict.common.status}</TableHead>
-            <TableHead className="text-right">{dict.common.actions}</TableHead>
+            <TableHead className="hidden sm:table-cell">{dict.common.type}</TableHead>
+            <TableHead className="hidden md:table-cell">{t.normalBalance}</TableHead>
+            <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {accounts.map((account) => (
-            <TableRow key={account.id}>
-              <TableCell className="font-mono align-top">{account.code}</TableCell>
-              <TableCell>
-                <div>{account.name}</div>
-                {account.notes && (
-                  <Linkify
-                    text={account.notes}
-                    className="mt-0.5 block whitespace-pre-wrap text-xs text-muted-foreground"
-                  />
-                )}
-              </TableCell>
-              <TableCell>{account.type}</TableCell>
-              <TableCell>{account.normalBalance}</TableCell>
-              <TableCell>
-                <Badge variant={account.isActive ? "default" : "secondary"}>
-                  {account.isActive ? dict.common.active : dict.common.inactive}
-                </Badge>
-              </TableCell>
-              <TableCell className="text-right">
-                <LinkButton href={`/accounts/${account.id}/edit`} variant="ghost" size="sm">
-                  {dict.common.edit}
-                </LinkButton>
-                {isAdmin && (
-                  <ConfirmDeleteButton
-                    action={deleteAccountAction.bind(null, account.id)}
-                    description={`${account.code} — ${account.name}`}
-                    size="xs"
-                  />
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-          {accounts.length === 0 && (
+          {rows.map((a) => {
+            const type = [
+              dict.accountTypes[a.type],
+              a.expenseCategory && dict.expenseCategories[a.expenseCategory],
+              a.isLongTerm && t.longTerm,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <TableRow key={a.id}>
+                <TableCell className="align-top font-mono">{a.code}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {a.name}
+                  {!a.isActive && (
+                    <Badge variant="secondary" className="ml-2">
+                      {dict.common.inactive}
+                    </Badge>
+                  )}
+                  <span className="block text-xs text-muted-foreground sm:hidden">{type}</span>
+                  {a.notes && (
+                    <Linkify
+                      text={a.notes}
+                      className="mt-0.5 block text-xs whitespace-pre-wrap text-muted-foreground"
+                    />
+                  )}
+                </TableCell>
+                <TableCell className="hidden text-muted-foreground sm:table-cell">{type}</TableCell>
+                <TableCell className="hidden text-muted-foreground md:table-cell">
+                  {a.normalBalance === "DEBIT" ? dict.common.debit : dict.common.credit}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <LinkButton href={`/accounts/${a.id}/edit`} variant="outline" size="xs">
+                      {dict.common.edit}
+                    </LinkButton>
+                    {isAdmin && !isPostingAccount(a.code) && (
+                      <ConfirmDeleteButton
+                        action={deleteAccountAction.bind(null, a.id)}
+                        description={`${a.code} — ${a.name}`}
+                        size="xs"
+                      />
+                    )}
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground">
-                {dict.accounts.noAccounts}
+              <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                {wanted ? dict.list.nothing : t.noAccounts}
               </TableCell>
             </TableRow>
           )}

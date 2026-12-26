@@ -1,16 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { PackageCheck, AlertTriangle } from "lucide-react";
+import { AlertTriangle, PackageCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import {
-  markReceivedAction,
-  markReturnReceivedAction,
-} from "@/server/actions/warehouse.actions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -18,137 +12,117 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { useAction } from "@/components/use-action";
+import { cn } from "@/lib/utils";
+import { markReceivedAction, markReturnReceivedAction } from "@/server/actions/warehouse.actions";
 
-type Line = { id: string; sku: string; name: string; ordered: number };
+export type CheckInLine = { id: string; sku: string; name: string; qty: number };
 
+/** Count what arrived, line by line, and check it in. */
 export function ConfirmReceipt({
   id,
-  kind = "purchase",
+  kind,
   lines,
-  labels,
 }: {
   id: string;
-  kind?: "purchase" | "return";
-  lines: Line[];
-  labels: {
-    confirm: string;
-    help: string;
-    item: string;
-    ordered: string;
-    counted: string;
-    note: string;
-    notePlaceholder: string;
-    submit: string;
-    discrepancyWarn: string;
-  };
+  kind: "purchase" | "return";
+  lines: CheckInLine[];
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
+  const t = dict.warehouse;
+  const { run, busy } = useAction();
   const [open, setOpen] = useState(false);
-  // Actual counted qty per line, as strings for the inputs; default = ordered.
-  const [counts, setCounts] = useState<Record<string, string>>(
-    () => Object.fromEntries(lines.map((l) => [l.id, String(l.ordered)]))
+  // Everything arrived unless someone says otherwise.
+  const [counts, setCounts] = useState<Record<string, number | undefined>>(() =>
+    Object.fromEntries(lines.map((l) => [l.id, l.qty]))
   );
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  const hasDiscrepancy = lines.some(
-    (l) => Number(counts[l.id] ?? l.ordered) !== l.ordered
-  );
+  const title = kind === "return" ? t.confirmReturn : t.confirmReceipt;
+  const differs = lines.some((l) => counts[l.id] !== l.qty);
+  const complete = lines.every((l) => counts[l.id] !== undefined);
 
-  async function onConfirm() {
-    setBusy(true);
-    try {
-      const payload = lines.map((l) => ({
-        lineId: l.id,
-        receivedQty: Number(counts[l.id] ?? l.ordered) || 0,
-      }));
-      if (kind === "return") {
-        await markReturnReceivedAction(id, payload, note);
-      } else {
-        await markReceivedAction(id, payload, note);
+  const onConfirm = () =>
+    run(
+      () => {
+        const save = kind === "return" ? markReturnReceivedAction : markReceivedAction;
+        const counted = lines.map((l) => ({ lineId: l.id, receivedQty: counts[l.id] ?? 0 }));
+        return save(id, counted, note);
+      },
+      () => {
+        toast.success(t.markedReceived);
+        setOpen(false);
       }
-      toast.success(labels.submit);
-      setOpen(false);
-      setNote("");
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setBusy(false);
-    }
-  }
+    );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <PackageCheck className="mr-1 h-4 w-4" />
-        {labels.confirm}
+      <DialogTrigger render={<Button variant="outline" size="sm" />}>
+        <PackageCheck />
+        {title}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{labels.confirm}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
-          <p className="text-xs text-muted-foreground">{labels.help}</p>
+        <p className="text-sm text-muted-foreground">
+          {kind === "return" ? t.returnsReceivingHelp : t.checkArrival}
+        </p>
 
-          <div className="space-y-2">
-            <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 px-1 text-xs font-medium text-muted-foreground">
-              <span>{labels.item}</span>
-              <span className="w-16 text-right">{labels.ordered}</span>
-              <span className="w-24 text-right">{labels.counted}</span>
-            </div>
-            {lines.map((l) => {
-              const mismatch = Number(counts[l.id] ?? l.ordered) !== l.ordered;
-              return (
-                <div key={l.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm">{l.name}</p>
-                    <p className="font-mono text-[11px] text-muted-foreground">{l.sku}</p>
-                  </div>
-                  <span className="w-16 text-right text-sm tabular-nums">{l.ordered}</span>
-                  <Input
-                    inputMode="decimal"
-                    value={counts[l.id] ?? ""}
-                    onChange={(e) =>
-                      setCounts((c) => ({ ...c, [l.id]: e.target.value }))
-                    }
-                    className={`w-24 text-right ${mismatch ? "border-destructive text-destructive" : ""}`}
-                  />
-                </div>
-              );
-            })}
-          </div>
+        <div className="max-h-[50vh] overflow-y-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr className="border-b [&_th]:py-1.5 [&_th]:font-medium">
+                <th>{t.item}</th>
+                <th className="w-16 text-right">{kind === "return" ? t.qty : t.ordered}</th>
+                <th className="w-28 text-right">{t.counted}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((l) => (
+                <tr key={l.id} className="border-b last:border-0 [&_td]:py-1.5">
+                  <td>
+                    {l.name}
+                    <span className="block font-mono text-xs text-muted-foreground">{l.sku}</span>
+                  </td>
+                  <td className="text-right tabular-nums">{l.qty.toLocaleString("id-ID")}</td>
+                  <td className="pl-3">
+                    <NumberInput
+                      aria-label={`${t.counted}: ${l.name}`}
+                      value={counts[l.id]}
+                      onValueChange={(n) => setCounts((c) => ({ ...c, [l.id]: n }))}
+                      className={cn(counts[l.id] !== l.qty && "border-destructive text-destructive")}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-          {hasDiscrepancy && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{labels.discrepancyWarn}</span>
-            </div>
-          )}
+        {differs && (
+          <p className="flex items-start gap-2 rounded-md bg-destructive/5 p-2 text-sm text-destructive">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            {t.discrepancyWarn}
+          </p>
+        )}
+        <Input
+          aria-label={t.receiptNote}
+          placeholder={differs ? t.reportNotePlaceholder : t.receiptNote}
+          autoComplete="off"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
 
-          <div className="space-y-1.5">
-            <Input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={hasDiscrepancy ? labels.notePlaceholder : labels.note}
-              autoComplete="off"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              {dict.common.cancel}
-            </Button>
-            <Button
-              type="button"
-              variant={hasDiscrepancy ? "destructive" : "default"}
-              disabled={busy}
-              onClick={onConfirm}
-            >
-              {busy ? dict.common.saving : labels.submit}
-            </Button>
-          </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => setOpen(false)}>
+            {dict.common.cancel}
+          </Button>
+          <Button disabled={busy || !complete} onClick={onConfirm}>
+            {busy ? dict.common.saving : t.markReceived}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

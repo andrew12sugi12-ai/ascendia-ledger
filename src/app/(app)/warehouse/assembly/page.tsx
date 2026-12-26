@@ -1,6 +1,4 @@
-import { getDict } from "@/lib/i18n/server";
-import { listAssemblyOrders } from "@/server/services/assembly.service";
-import { formatIDR } from "@/lib/currency";
+import { ConfirmButton } from "@/components/admin/confirm-button";
 import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
@@ -10,22 +8,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { getDict } from "@/lib/i18n/server";
+import { deleteAssemblyAction } from "@/server/actions/assembly.actions";
+import { listAssemblyOrders } from "@/server/services/assembly.service";
 
-function fmtQty(n: number) {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
-}
+const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 export default async function AssemblyPage() {
-  const dict = await getDict();
+  const [dict, orders] = await Promise.all([getDict(), listAssemblyOrders()]);
   const t = dict.assembly;
-  const orders = await listAssemblyOrders();
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
-          <p className="text-sm text-muted-foreground">{t.help}</p>
+          <p className="max-w-2xl text-sm text-muted-foreground">{t.help}</p>
         </div>
         <LinkButton href="/warehouse/assembly/new">{t.newBuild}</LinkButton>
       </div>
@@ -33,32 +32,51 @@ export default async function AssemblyPage() {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{t.number}</TableHead>
-            <TableHead>{dict.common.date}</TableHead>
+            <TableHead className="hidden sm:table-cell">{dict.common.date}</TableHead>
             <TableHead>{t.bike}</TableHead>
-            <TableHead className="text-right">{t.quantity}</TableHead>
-            <TableHead className="text-right">{t.reworkCount}</TableHead>
-            <TableHead className="text-right">{t.laborCost}</TableHead>
+            <TableHead className="text-right">{dict.common.quantity}</TableHead>
+            <TableHead className="hidden text-right lg:table-cell">{t.reworkCount}</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{t.laborCost}</TableHead>
+            <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {orders.map((o) => (
-            <TableRow key={o.id}>
-              <TableCell className="font-mono text-xs">{o.number}</TableCell>
-              <TableCell>{new Date(o.date).toLocaleDateString("id-ID")}</TableCell>
-              <TableCell>
-                <span className="font-mono text-xs text-muted-foreground">{o.bike.sku}</span> {o.bike.name}
-              </TableCell>
-              <TableCell className="text-right">{fmtQty(Number(o.quantity))}</TableCell>
-              <TableCell className="text-right text-muted-foreground">
-                {o.reworkCount > 0 ? o.reworkCount : "—"}
-              </TableCell>
-              <TableCell className="text-right">{formatIDR(o.laborCost)}</TableCell>
-            </TableRow>
-          ))}
+          {orders.map((o) => {
+            const date = o.date.toLocaleDateString("id-ID");
+            return (
+              <TableRow key={o.id}>
+                <TableCell className="hidden sm:table-cell">{date}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {o.bike.name}
+                  <span className="block text-xs text-muted-foreground">
+                    <span className="font-mono">{o.number}</span>
+                    <span className="sm:hidden"> · {date}</span>
+                    {o.note && ` · ${o.note}`}
+                  </span>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">{qty(Number(o.quantity))}</TableCell>
+                <TableCell className="hidden text-right text-muted-foreground tabular-nums lg:table-cell">
+                  {o.reworkCount || "—"}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  {formatIDR(o.laborCost)}
+                </TableCell>
+                <TableCell className="text-right">
+                  <ConfirmButton
+                    label={t.cancelBuild}
+                    title={t.cancelBuildTitle}
+                    description={`${o.number}: ${qty(Number(o.quantity))} × ${o.bike.name}`}
+                    body={t.cancelBuildBody}
+                    done={t.cancelBuildDone}
+                    action={deleteAssemblyAction.bind(null, o.id)}
+                  />
+                </TableCell>
+              </TableRow>
+            );
+          })}
           {orders.length === 0 && (
             <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground">
+              <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                 {t.noBuilds}
               </TableCell>
             </TableRow>

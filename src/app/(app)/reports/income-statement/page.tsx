@@ -5,16 +5,8 @@ import { formatIDR } from "@/lib/currency";
 import { DateFilter } from "@/components/reports/date-filter";
 import { PrintButton } from "@/components/reports/print-button";
 import { ExcelButton } from "@/components/reports/excel-button";
-
-import { reportToday, reportFirstOfMonth } from "@/lib/report-dates";
-
-const todayISO = reportToday;
-const firstOfMonthISO = reportFirstOfMonth;
-
-function fmtDMY(iso: string) {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
-}
+import { fill } from "@/lib/i18n/fill";
+import { reportDate, reportRange } from "@/lib/report-dates";
 
 type Row = { code: string; name: string; amount: number };
 
@@ -80,10 +72,7 @@ export default async function IncomeStatementPage({
   const dict = await getDict();
   const t = dict.reports;
   const params = await searchParams;
-  const start = params.start ?? firstOfMonthISO();
-  const end = params.end ?? todayISO();
-  const startDate = new Date(`${start}T00:00:00`);
-  const endDate = new Date(`${end}T23:59:59`);
+  const { start, end, startDate, endDate } = reportRange(params.start, params.end);
 
   const s = await getIncomeStatement(startDate, endDate);
 
@@ -96,11 +85,11 @@ export default async function IncomeStatementPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <h1 className="text-2xl font-semibold tracking-tight">{t.incomeStatementTitle}</h1>
         <div className="flex flex-wrap items-end gap-3">
-          <DateFilter paramName="start" label={t.from} defaultValue={firstOfMonthISO()} />
-          <DateFilter paramName="end" label={t.to} defaultValue={todayISO()} />
+          <DateFilter paramName="start" label={t.from} defaultValue={start} />
+          <DateFilter paramName="end" label={t.to} defaultValue={end} />
           <ExcelButton href={`/api/reports/export?type=income&start=${start}&end=${end}`} />
           <PrintButton />
         </div>
@@ -111,7 +100,7 @@ export default async function IncomeStatementPage({
           <p className="text-base font-semibold">{t.companyName}</p>
           <p className="text-sm font-medium">{t.incomeStatementTitle}</p>
           <p className="text-xs text-muted-foreground">
-            {fmtDMY(start)} – {fmtDMY(end)}
+            {reportDate(start)} – {reportDate(end)}
           </p>
         </div>
 
@@ -127,7 +116,7 @@ export default async function IncomeStatementPage({
             {s.cogsRows.map((r) => (
               <LineRow key={r.code} label={r.name} amount={r.amount} />
             ))}
-            <SubtotalRow label={`Total ${t.cogsSection}`} amount={s.cogs} />
+            <SubtotalRow label={fill(t.totalOf, { name: t.cogsSection })} amount={s.cogs} />
 
             <TotalRow label={t.grossProfit} amount={s.grossProfit} color />
 
@@ -137,7 +126,7 @@ export default async function IncomeStatementPage({
                 {g.rows.map((r) => (
                   <LineRow key={r.code} label={r.name} amount={r.amount} />
                 ))}
-                <SubtotalRow label={`Total ${g.title}`} amount={g.total} />
+                <SubtotalRow label={fill(t.totalOf, { name: g.title })} amount={g.total} />
               </Fragment>
             ))}
 

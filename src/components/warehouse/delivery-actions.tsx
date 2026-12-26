@@ -1,17 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Truck, Printer, Check } from "lucide-react";
+import { useId, useState } from "react";
+import { Check, Printer, Truck } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmButton } from "@/components/admin/confirm-button";
 import { useI18n } from "@/components/i18n-provider";
-import {
-  createSuratJalanAction,
-  markDeliveredAction,
-} from "@/server/actions/warehouse.actions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -19,118 +13,128 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useAction } from "@/components/use-action";
+import { fill } from "@/lib/i18n/fill";
+import {
+  cancelSuratJalanAction,
+  createSuratJalanAction,
+  markDeliveredAction,
+} from "@/server/actions/warehouse.actions";
 
-type Labels = {
-  create: string;
-  driver: string;
-  vehicle: string;
-  notes: string;
-  submit: string;
-  print: string;
-  markDelivered: string;
-  title: string;
-};
+const printPage = (id: string) => `/warehouse/deliveries/${id}/print`;
 
-export function DeliveryActions({
-  saleId,
-  draftNote,
-  labels,
+/** What the warehouse can do with a surat jalan that exists. */
+export function SuratJalanActions({
+  note,
+  customer,
 }: {
-  saleId: string;
-  draftNote: { id: string; number: string } | null;
-  labels: Labels;
+  note: { id: string; number: string; delivered: boolean };
+  customer: string;
 }) {
-  const router = useRouter();
-  const { dict } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [driver, setDriver] = useState("");
-  const [vehicle, setVehicle] = useState("");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function onCreate() {
-    setBusy(true);
-    try {
-      const res = await createSuratJalanAction(saleId, { driver, vehicle, notes });
-      toast.success(`${labels.title} ${res.number}`);
-      setOpen(false);
-      setDriver("");
-      setVehicle("");
-      setNotes("");
-      router.refresh();
-      window.open(`/warehouse/deliveries/${res.id}/print`, "_blank");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onDeliver(id: string) {
-    setBusy(true);
-    try {
-      await markDeliveredAction(id);
-      toast.success(labels.markDelivered);
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (draftNote) {
-    return (
-      <div className="flex justify-end gap-2">
+  const t = useI18n().dict.warehouse;
+  const { run, busy } = useAction();
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+      <ConfirmButton
+        label={t.cancelSj}
+        title={fill(t.cancelSjTitle, { number: note.number })}
+        description={customer}
+        body={t.cancelSjBody}
+        done={t.cancelSjDone}
+        action={() => cancelSuratJalanAction(note.id)}
+      />
+      <a
+        href={printPage(note.id)}
+        target="_blank"
+        rel="noreferrer"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        <Printer />
+        {t.print}
+      </a>
+      {!note.delivered && (
         <Button
-          variant="outline"
           size="sm"
-          nativeButton={false}
-          render={<a href={`/warehouse/deliveries/${draftNote.id}/print`} target="_blank" rel="noreferrer" />}
+          disabled={busy}
+          onClick={() =>
+            run(
+              () => markDeliveredAction(note.id),
+              () => toast.success(fill(t.markedDelivered, { number: note.number }))
+            )
+          }
         >
-          <Printer className="mr-1 h-4 w-4" />
-          {labels.print}
+          <Check />
+          {t.markDelivered}
         </Button>
-        <Button type="button" size="sm" disabled={busy} onClick={() => onDeliver(draftNote.id)}>
-          <Check className="mr-1 h-4 w-4" />
-          {labels.markDelivered}
-        </Button>
-      </div>
-    );
-  }
+      )}
+    </div>
+  );
+}
+
+export function CreateSuratJalan({ saleId, customer }: { saleId: string; customer: string }) {
+  const { dict } = useI18n();
+  const t = dict.warehouse;
+  const { run, busy } = useAction();
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState({ driver: "", vehicle: "", notes: "" });
+  const id = useId();
+  const fields = [
+    ["driver", t.driver],
+    ["vehicle", t.plateNo],
+    ["notes", t.notes],
+  ] as const;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <Truck className="mr-1 h-4 w-4" />
-        {labels.create}
+      <DialogTrigger render={<Button size="sm" />}>
+        <Truck />
+        {t.createSuratJalan}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{labels.create}</DialogTitle>
+          <DialogTitle>
+            {t.createSuratJalan}: {customer}
+          </DialogTitle>
         </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>{labels.driver}</Label>
-            <Input value={driver} onChange={(e) => setDriver(e.target.value)} autoComplete="off" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{labels.vehicle}</Label>
-            <Input value={vehicle} onChange={(e) => setVehicle(e.target.value)} autoComplete="off" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{labels.notes}</Label>
-            <Input value={notes} onChange={(e) => setNotes(e.target.value)} autoComplete="off" />
-          </div>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              () => createSuratJalanAction(saleId, values),
+              (note) => {
+                toast.success(fill(t.madeSj, { number: note.number }));
+                setOpen(false);
+                window.open(printPage(note.id), "_blank");
+              }
+            );
+          }}
+        >
+          {fields.map(([key, label]) => (
+            <div key={key} className="space-y-2">
+              <Label htmlFor={`${id}-${key}`}>
+                {label}{" "}
+                <span className="font-normal text-muted-foreground">({dict.common.optional})</span>
+              </Label>
+              <Input
+                id={`${id}-${key}`}
+                autoComplete="off"
+                value={values[key]}
+                onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
+              />
+            </div>
+          ))}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               {dict.common.cancel}
             </Button>
-            <Button type="button" disabled={busy} onClick={onCreate}>
-              {busy ? dict.common.saving : labels.submit}
+            <Button type="submit" disabled={busy}>
+              {busy ? dict.common.saving : t.create}
             </Button>
           </div>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

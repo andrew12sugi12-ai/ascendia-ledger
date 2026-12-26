@@ -1,10 +1,6 @@
 import Link from "next/link";
-import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
-import { listFixedAssets } from "@/server/services/fixed-assets.service";
-import { formatIDR } from "@/lib/currency";
-import { LinkButton } from "@/components/ui/link-button";
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
   TableBody,
@@ -14,91 +10,97 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { listFixedAssets } from "@/server/services/fixed-assets.service";
 
 export default async function AssetsPage() {
-  const dict = await getDict();
+  const [dict, assets] = await Promise.all([getDict(), listFixedAssets()]);
   const t = dict.assets;
-  const session = await auth();
-  const role = session?.user.role;
-  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
-  const assets = await listFixedAssets();
-
-  const statusLabel: Record<string, string> = {
-    ACTIVE: t.statusActive,
-    FULLY_DEPRECIATED: t.statusFullyDepreciated,
-    DISPOSED: t.statusDisposed,
-  };
-  const totalCost = assets.reduce((s, a) => s + a.cost, 0);
-  const totalAccum = assets.reduce((s, a) => s + a.accumulatedDepreciation, 0);
-  const totalBook = assets.reduce((s, a) => s + a.bookValue, 0);
+  // What was sold or scrapped is no longer in the books.
+  const owned = assets.filter((a) => a.status !== "DISPOSED");
+  const total = (key: "cost" | "accumulatedDepreciation" | "bookValue") =>
+    formatIDR(owned.reduce((sum, a) => sum + a[key], 0));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
           <p className="text-sm text-muted-foreground">{t.subtitle}</p>
         </div>
-        {canManage && <LinkButton href="/assets/new">{t.newAsset}</LinkButton>}
+        <LinkButton href="/assets/new">{t.newAsset}</LinkButton>
       </div>
 
-      {assets.length === 0 ? (
-        <div className="rounded-xl border bg-card p-10 text-center">
-          <p className="font-medium">{t.empty}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t.emptyHint}</p>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t.name}</TableHead>
-                <TableHead className="text-right">{t.cost}</TableHead>
-                <TableHead className="text-right">{t.accumulatedDepreciation}</TableHead>
-                <TableHead className="text-right">{t.bookValue}</TableHead>
-                <TableHead>{t.status}</TableHead>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t.name}</TableHead>
+            <TableHead className="hidden text-right md:table-cell">{t.cost}</TableHead>
+            <TableHead className="hidden text-right md:table-cell">
+              {t.accumulatedDepreciation}
+            </TableHead>
+            <TableHead className="text-right">{t.bookValue}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {assets.map((a) => {
+            const gone = a.status === "DISPOSED";
+            return (
+              <TableRow key={a.id} className={gone ? "text-muted-foreground" : undefined}>
+                <TableCell className="whitespace-normal">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/assets/${a.id}`}
+                      className="font-medium underline-offset-2 hover:underline"
+                    >
+                      {a.name}
+                    </Link>
+                    {a.status !== "ACTIVE" && (
+                      <Badge variant="outline">{dict.assetStatuses[a.status]}</Badge>
+                    )}
+                    {a.dueCount > 0 && (
+                      <Badge variant="destructive">{fill(t.dueCount, { n: a.dueCount })}</Badge>
+                    )}
+                  </div>
+                  <span className="block text-xs text-muted-foreground">
+                    {a.category || a.assetAccount.name}
+                  </span>
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums md:table-cell">
+                  {formatIDR(a.cost)}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums md:table-cell">
+                  {formatIDR(a.accumulatedDepreciation)}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {gone ? "—" : formatIDR(a.bookValue)}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {assets.map((a) => (
-                <TableRow key={a.id}>
-                  <TableCell>
-                    <Link href={`/assets/${a.id}`} className="block font-medium hover:underline">{a.name}</Link>
-                    <span className="text-xs text-muted-foreground">
-                      {a.category || a.assetAccount.name}
-                      {a.dueCount > 0 ? "" : ""}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(a.cost)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(a.accumulatedDepreciation)}</TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{formatIDR(a.bookValue)}</TableCell>
-                  <TableCell>
-                    <span className="flex items-center gap-2">
-                      <Badge variant={a.status === "ACTIVE" ? "secondary" : "outline"}>
-                        {statusLabel[a.status] ?? a.status}
-                      </Badge>
-                      {a.dueCount > 0 && (
-                        <Badge variant="destructive" className="text-[10px]">
-                          {a.dueCount} {t.dueBadge}
-                        </Badge>
-                      )}
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell className="font-medium">{dict.common.total}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalCost)}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalAccum)}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalBook)}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableFooter>
-          </Table>
-        </div>
-      )}
+            );
+          })}
+          {assets.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                {t.empty}
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+        {owned.length > 0 && (
+          <TableFooter>
+            <TableRow className="[&_td]:tabular-nums">
+              <TableCell>{dict.common.total}</TableCell>
+              <TableCell className="hidden text-right md:table-cell">{total("cost")}</TableCell>
+              <TableCell className="hidden text-right md:table-cell">
+                {total("accumulatedDepreciation")}
+              </TableCell>
+              <TableCell className="text-right">{total("bookValue")}</TableCell>
+            </TableRow>
+          </TableFooter>
+        )}
+      </Table>
     </div>
   );
 }

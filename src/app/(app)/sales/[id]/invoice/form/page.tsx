@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
+import { dueDateOf, isPosted } from "@/server/sale-status";
 import { getSale } from "@/server/services/sales.service";
-import { formatIDR } from "@/lib/currency";
+import { formatIDR, formatNumber } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { COMPANY_TAX, ppnDpp, formatNpwp } from "@/lib/company";
 import { LetterheadCompact } from "@/components/layout/letterhead-compact";
@@ -28,7 +29,9 @@ export default async function SaleInvoiceFormPage({
   const r = dict.reports;
   const { id } = await params;
   const sale = await getSale(id);
-  if (!sale) notFound();
+  // An order that is not approved has no invoice.
+  if (!sale || !isPosted(sale.status)) notFound();
+  const due = dueDateOf(sale);
 
   const total = Number(sale.totalAmount); // net goods, after potongan
   const discount = Number(sale.discountAmount);
@@ -73,9 +76,9 @@ export default async function SaleInvoiceFormPage({
           <p>
             {dict.common.date}: {fmtDate(sale.date)}
           </p>
-          {sale.dueDate && (
+          {due && (
             <p>
-              {dict.contacts.dueDate}: {fmtDate(sale.dueDate)}
+              {dict.contacts.dueDate}: {fmtDate(due)}
             </p>
           )}
         </div>
@@ -121,7 +124,7 @@ export default async function SaleInvoiceFormPage({
             <tr>
               <td colSpan={5} className="text-right">
                 {dict.sales.discountLine}
-                {discountRatePct != null ? ` (${discountRatePct}%)` : ""}
+                {discountRatePct != null ? ` (${formatNumber(discountRatePct)}%)` : ""}
               </td>
               <td className="text-right">−{formatIDR(discount)}</td>
             </tr>

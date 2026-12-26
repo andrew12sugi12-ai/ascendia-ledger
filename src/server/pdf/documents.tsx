@@ -1,3 +1,4 @@
+import { formatNumber } from "@/lib/currency";
 import React from "react";
 import { Document, Page, View, Text, StyleSheet, type DocumentProps } from "@react-pdf/renderer";
 
@@ -136,7 +137,7 @@ export function invoicePdf(d: InvoicePdfData): Pdf {
               </View>
               <View style={s.tr}>
                 <Text style={[s.cellR, { width: "82%" }]}>
-                  Potongan{d.discountRatePct != null ? ` (${d.discountRatePct}%)` : ""}
+                  Potongan{d.discountRatePct != null ? ` (${formatNumber(d.discountRatePct)}%)` : ""}
                 </Text>
                 <Text style={[s.cellR, { width: "18%" }]}>-{d.discount}</Text>
               </View>
@@ -317,7 +318,7 @@ export interface StatementPdfData {
   asOf: string;
   customer: { name: string; address?: string; phone?: string };
   items: { no: string; date: string; dueDate: string; overdue: boolean; amount: string }[];
-  rebateCredits?: { label: string; amount: string }[];
+  note?: string | null;
   total: string;
   terbilang: string;
 }
@@ -358,22 +359,12 @@ export function statementPdf(d: StatementPdfData): Pdf {
               <Text style={[s.cellR, { width: "24%" }]}>{it.amount}</Text>
             </View>
           ))}
-          {d.rebateCredits?.map((rc, i) => (
-            <View style={s.tr} key={`rc-${i}`}>
-              <Text style={[s.cellR, { width: "76%" }, s.muted]}>{rc.label} (potongan)</Text>
-              <Text style={[s.cellR, { width: "24%" }, s.muted]}>-{rc.amount}</Text>
-            </View>
-          ))}
           <View style={s.tr}>
             <Text style={[s.cellR, { width: "76%" }, s.bold]}>Total Tagihan</Text>
             <Text style={[s.cellR, { width: "24%" }, s.bold]}>{d.total}</Text>
           </View>
         </View>
-        {d.rebateCredits && d.rebateCredits.length > 0 ? (
-          <Text style={[s.xs, { marginTop: 4 }]}>
-            Potongan rabat volume telah diperhitungkan pada total di atas.
-          </Text>
-        ) : null}
+        {d.note ? <Text style={[s.xs, { marginTop: 4 }]}>{d.note}</Text> : null}
         <Text style={{ marginTop: 8 }}>
           <Text style={s.muted}>Terbilang: </Text>
           <Text style={s.italic}>{d.terbilang}</Text>

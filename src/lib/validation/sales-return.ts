@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { dateField } from "@/lib/validation/date";
 
 export const salesReturnSchema = z.object({
   saleId: z.string().min(1),
-  date: z.date(),
+  date: dateField,
   reason: z.string().optional(),
   number: z.string().optional(),
   restock: z.boolean(),

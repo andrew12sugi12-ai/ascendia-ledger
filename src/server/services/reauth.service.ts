@@ -1,10 +1,7 @@
-import { verify } from "otplib";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
-
-function normalize(token: string) {
-  return token.replace(/\s/g, "");
-}
+import { UserError } from "@/server/errors";
+import { isCodeValid } from "@/server/services/twofactor.service";
 
 // Re-verify a signed-in user's own credentials for a high-risk action (e.g.
 // wiping all data). Confirms the typed email belongs to this user, the password
@@ -18,30 +15,22 @@ export async function reauthenticate(
   password: string,
   token: string
 ) {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user) throw new Error("Session is no longer valid. Sign in again.");
-
-  if (email.trim().toLowerCase() !== user.email.toLowerCase()) {
-    throw new Error("Email, password, or authenticator code is incorrect.");
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const secret = user.twoFactorEnabled ? user.twoFactorSecret : null;
+  if (secret && !token.trim()) {
+    throw new UserError(
+      "Enter the current code from your authenticator app.",
+      "Isi kode terbaru dari aplikasi authenticator Anda."
+    );
   }
-
-  const passwordOk = await verifyPassword(password, user.passwordHash);
-  if (!passwordOk) {
-    throw new Error("Email, password, or authenticator code is incorrect.");
-  }
-
-  if (user.twoFactorEnabled && user.twoFactorSecret) {
-    const code = normalize(token);
-    if (!code) {
-      throw new Error("Enter the current code from your authenticator app.");
-    }
-    const res = await verify({
-      token: code,
-      secret: user.twoFactorSecret,
-      epochTolerance: 30,
-    });
-    if (!res.valid) {
-      throw new Error("Email, password, or authenticator code is incorrect.");
-    }
+  const matches =
+    email.trim().toLowerCase() === user.email.toLowerCase() &&
+    (await verifyPassword(password, user.passwordHash)) &&
+    (!secret || (await isCodeValid(token, secret)));
+  if (!matches) {
+    throw new UserError(
+      "Email, password, or authenticator code is incorrect.",
+      "Email, kata sandi, atau kode authenticator salah."
+    );
   }
 }

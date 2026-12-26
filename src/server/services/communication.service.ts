@@ -1,8 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { SaleStatus, type MessageDirection, type MessageStatus } from "@/generated/prisma";
+import {
+  DeliveryNoteStatus,
+  type MessageDirection,
+  type MessageStatus,
+  type Prisma,
+} from "@/generated/prisma";
 import { waPhone } from "@/lib/phone";
-
-const AR_ACCOUNT_CODE = "1100";
+import { dueDateOf, isOnCredit, POSTED } from "@/server/sale-status";
 
 export type ConversationMessage = {
   id: string;
@@ -12,15 +16,15 @@ export type ConversationMessage = {
   createdAt: Date;
 };
 
-// The message thread with one customer, oldest first (chat order).
+/** The latest messages with one customer, in chat order: the newest at the bottom. */
 export async function getConversation(customerId: string, take = 100): Promise<ConversationMessage[]> {
-  const rows = await prisma.whatsappMessage.findMany({
+  const newestFirst = await prisma.whatsappMessage.findMany({
     where: { customerId },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take,
     select: { id: true, direction: true, status: true, body: true, createdAt: true },
   });
-  return rows;
+  return newestFirst.reverse();
 }
 
 // Match an incoming WhatsApp phone number to a customer. Compares on the
@@ -35,42 +39,58 @@ export async function findCustomerByPhone(fromPhone: string) {
   return customers.find((c) => waPhone(c.phone) === target) ?? null;
 }
 
-export type CustomerDoc = {
-  saleId: string;
-  invoiceNo: string; // reference, else short id
-  date: Date;
-  dueDate: Date | null; // credit-term due date, if any
-  amount: number; // total incl. PPN — what the customer owes
-  isCredit: boolean; // billed to AR (tempo) vs cash
-  deliveryNo: string | null; // surat jalan number if one exists
-};
+/** What a message about an invoice or a surat jalan needs to know. */
+const DOCUMENT_SELECT = {
+  id: true,
+  reference: true,
+  date: true,
+  dueDate: true,
+  totalAmount: true,
+  ppnAmount: true,
+  paymentAccount: { select: { code: true } },
+  customer: { select: { id: true, name: true, phone: true, termDays: true } },
+  deliveryNotes: {
+    where: { status: { not: DeliveryNoteStatus.CANCELLED } },
+    select: { id: true, number: true, date: true },
+    orderBy: { date: "desc" },
+    take: 1,
+  },
+} satisfies Prisma.SaleSelect;
+
+function toDocument(sale: Prisma.SaleGetPayload<{ select: typeof DOCUMENT_SELECT }>) {
+  return {
+    saleId: sale.id,
+    invoiceNo: sale.reference || sale.id.slice(0, 8).toUpperCase(),
+    date: sale.date,
+    /** Null when it was paid on the spot. */
+    dueDate: dueDateOf(sale),
+    /** What the customer owes for it, PPN included. */
+    amount: Number(sale.totalAmount) + Number(sale.ppnAmount),
+    isCredit: isOnCredit(sale),
+    delivery: sale.deliveryNotes[0] ?? null,
+    customer: sale.customer,
+  };
+}
+
+export type CustomerDoc = Omit<ReturnType<typeof toDocument>, "customer">;
 
 // A customer's recent posted sales, for picking an invoice or surat jalan to
-// reference in a message. Pending drafts are excluded (nothing to send yet).
+// send. Orders waiting for approval or rejected have no invoice to send.
 export async function getCustomerDocuments(customerId: string, take = 12): Promise<CustomerDoc[]> {
   const sales = await prisma.sale.findMany({
-    where: { customerId, status: { not: SaleStatus.PENDING } },
+    where: { customerId, status: { in: POSTED } },
     orderBy: { date: "desc" },
     take,
-    select: {
-      id: true,
-      reference: true,
-      date: true,
-      dueDate: true,
-      totalAmount: true,
-      ppnAmount: true,
-      paymentAccount: { select: { code: true } },
-      deliveryNotes: { select: { number: true }, orderBy: { date: "desc" }, take: 1 },
-    },
+    select: DOCUMENT_SELECT,
   });
+  return sales.map(toDocument);
+}
 
-  return sales.map((s) => ({
-    saleId: s.id,
-    invoiceNo: s.reference || s.id.slice(0, 8).toUpperCase(),
-    date: s.date,
-    dueDate: s.dueDate ?? null,
-    amount: Number(s.totalAmount) + Number(s.ppnAmount),
-    isCredit: s.paymentAccount.code === AR_ACCOUNT_CODE,
-    deliveryNo: s.deliveryNotes[0]?.number ?? null,
-  }));
+/** One posted sale, as the messages about it describe it. */
+export async function getSaleDocument(saleId: string) {
+  const sale = await prisma.sale.findFirst({
+    where: { id: saleId, status: { in: POSTED } },
+    select: DOCUMENT_SELECT,
+  });
+  return sale && toDocument(sale);
 }

@@ -1,47 +1,39 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Plus, Trash2 } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm, useFieldArray } from "react-hook-form";
-import { Trash2, Plus } from "lucide-react";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-
-import { productSchema, type ProductInput } from "@/lib/validation/product";
-import { createProductAction, updateProductAction } from "@/server/actions/products.actions";
 import { Button } from "@/components/ui/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { Field, Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { OptionSelect, type Option } from "@/components/ui/option-select";
+import { SearchSelect } from "@/components/ui/search-select";
+import { useAction } from "@/components/use-action";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  PRODUCT_CATEGORIES,
+  productSchema,
+  type ProductInput,
+} from "@/lib/validation/product";
+import { createProductAction, updateProductAction } from "@/server/actions/products.actions";
+
+const LIST = "/products";
 
 export function ProductForm({
   productId,
   defaultValues,
-  componentOptions = [],
+  componentOptions,
 }: {
   productId?: string;
   defaultValues?: ProductInput;
-  componentOptions?: { id: string; label: string }[];
+  componentOptions: Option[];
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
+  const t = dict.products;
+  const { run, go, busy } = useAction();
   const form = useForm<ProductInput>({
     resolver: zodResolver(productSchema),
     defaultValues: defaultValues ?? {
@@ -58,222 +50,164 @@ export function ProductForm({
       assemblyCommission: 0,
     },
   });
-
-  const { fields, append, remove } = useFieldArray({
-    control: form.control,
-    name: "components",
+  const { control } = form;
+  const parts = useFieldArray({ control, name: "components" });
+  const [category, components = [], assembled] = useWatch({
+    control,
+    name: ["category", "components", "assembled"],
   });
-  const category = form.watch("category");
-  const components = form.watch("components") ?? [];
-  const assembled = form.watch("assembled") ?? false;
-  const isBike = category === "BICYCLE" && components.length > 0;
-  // A CKD bike (BOM, not make-to-stock) carries no stock of its own; an
-  // assembled bike and every non-bike product do.
-  const carriesStock = !isBike || assembled;
+  const isBike = category === "BICYCLE";
+  // A CKD bike (a parts list, not assembled in advance) has no stock of its own.
+  const hasStock = !isBike || assembled || components.length === 0;
 
-  async function onSubmit(values: ProductInput) {
-    setIsSubmitting(true);
-    try {
-      if (productId) {
-        await updateProductAction(productId, values);
-        toast.success(dict.products.productUpdated);
-      } else {
-        await createProductAction(values);
-        toast.success(dict.products.productCreated);
+  const onSubmit = (values: ProductInput) => {
+    // The parts list is only on screen for a bike.
+    const input = isBike
+      ? values
+      : { ...values, components: [], assembled: false, assemblyCommission: 0 };
+    return run(
+      () => (productId ? updateProductAction(productId, input) : createProductAction(input)),
+      () => {
+        toast.success(productId ? t.productUpdated : t.productCreated);
+        go(LIST);
       }
-      router.push("/products");
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+    );
+  };
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="max-w-lg space-y-4">
-        <FormField
-          control={form.control}
-          name="sku"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.products.sku}</FormLabel>
-              <FormControl>
-                <Input placeholder="BIKE-001" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="max-w-2xl space-y-4">
+        <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+          <Field control={control} name="sku" label={t.sku}>
+            {(field) => <Input placeholder="BIKE-001" autoComplete="off" {...field} />}
+          </Field>
+          <Field control={control} name="name" label={dict.common.name}>
+            {(field) => <Input placeholder='Mountain Bike 26"' autoComplete="off" {...field} />}
+          </Field>
+        </div>
+        <Field control={control} name="description" label={dict.common.description}>
+          {(field) => (
+            <Input placeholder={dict.common.optional} {...field} value={field.value ?? ""} />
           )}
-        />
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.name}</FormLabel>
-              <FormControl>
-                <Input placeholder="Mountain Bike 26&quot;" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="description"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.description}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.common.optional} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="category"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.products.category}</FormLabel>
-              <Select
-                items={{
-                  SPAREPART: dict.products.sparepart,
-                  COMPONENT: dict.products.categoryComponent,
-                  BICYCLE: dict.products.bicycle,
-                  PACKAGING: dict.products.categoryPackaging,
-                }}
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field control={control} name="unitPrice" label={t.listPrice} help={t.listPriceHelp}>
+            {(field) => (
+              <CurrencyInput
+                ref={field.ref}
                 value={field.value}
-                onValueChange={field.onChange}
-              >
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={dict.products.selectCategory} />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="SPAREPART">{dict.products.sparepart}</SelectItem>
-                  <SelectItem value="COMPONENT">{dict.products.categoryComponent}</SelectItem>
-                  <SelectItem value="BICYCLE">{dict.products.bicycle}</SelectItem>
-                  <SelectItem value="PACKAGING">{dict.products.categoryPackaging}</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">{dict.products.categoryHelp}</p>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {category === "BICYCLE" && (
-          <div className="space-y-4 rounded-md border p-4">
-            <FormField
-              control={form.control}
-              name="assembled"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dict.products.bikeType}</FormLabel>
-                  <Select
-                    items={{ ckd: dict.products.bikeTypeCkd, assembled: dict.products.bikeTypeAssembled }}
-                    value={field.value ? "assembled" : "ckd"}
-                    onValueChange={(value) => field.onChange(value === "assembled")}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="ckd">{dict.products.bikeTypeCkd}</SelectItem>
-                      <SelectItem value="assembled">{dict.products.bikeTypeAssembled}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    {assembled ? dict.products.bikeTypeAssembledHelp : dict.products.bikeTypeCkdHelp}
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            {assembled && (
-              <FormField
-                control={form.control}
-                name="assemblyCommission"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{dict.products.assemblyCommission}</FormLabel>
-                    <FormControl>
-                      <CurrencyInput value={field.value ?? 0} onValueChange={(v) => field.onChange(v ?? 0)} />
-                    </FormControl>
-                    <p className="text-xs text-muted-foreground">{dict.products.assemblyCommissionHelp}</p>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                onValueChange={(v) => field.onChange(v ?? 0)}
               />
             )}
+          </Field>
+          <Field control={control} name="isActive" label={dict.common.status}>
+            {(field) => (
+              <OptionSelect
+                ref={field.ref}
+                options={[
+                  { id: "yes", label: dict.common.active },
+                  { id: "no", label: dict.common.inactive },
+                ]}
+                value={field.value ? "yes" : "no"}
+                onValueChange={(id) => field.onChange(id === "yes")}
+              />
+            )}
+          </Field>
+        </div>
+        <Field control={control} name="category" label={t.category} help={t.categoryHelp}>
+          {(field) => (
+            <OptionSelect
+              ref={field.ref}
+              options={PRODUCT_CATEGORIES.map((id) => ({ id, label: dict.categories[id] }))}
+              value={field.value}
+              onValueChange={field.onChange}
+            />
+          )}
+        </Field>
+
+        {isBike && (
+          <div className="space-y-4 rounded-md border p-4">
+            <Field
+              control={control}
+              name="assembled"
+              label={t.bikeType}
+              help={assembled ? t.bikeTypeAssembledHelp : t.bikeTypeCkdHelp}
+            >
+              {(field) => (
+                <OptionSelect
+                  ref={field.ref}
+                  options={[
+                    { id: "ckd", label: t.bikeTypeCkd },
+                    { id: "assembled", label: t.bikeTypeAssembled },
+                  ]}
+                  value={field.value ? "assembled" : "ckd"}
+                  onValueChange={(id) => field.onChange(id === "assembled")}
+                />
+              )}
+            </Field>
+            {assembled && (
+              <Field
+                control={control}
+                name="assemblyCommission"
+                label={t.assemblyCommission}
+                help={t.assemblyCommissionHelp}
+              >
+                {(field) => (
+                  <CurrencyInput
+                    ref={field.ref}
+                    value={field.value}
+                    onValueChange={(v) => field.onChange(v ?? 0)}
+                  />
+                )}
+              </Field>
+            )}
             <div>
-              <p className="text-sm font-medium">{dict.products.components}</p>
+              <p className="text-sm font-medium">{t.components}</p>
               <p className="text-xs text-muted-foreground">
-                {assembled ? dict.products.recipeHelp : dict.products.componentsHelp}
+                {assembled ? t.recipeHelp : t.componentsHelp}
               </p>
             </div>
-            {fields.map((row, index) => (
-              <div key={row.id} className="flex items-end gap-2">
-                <FormField
-                  control={form.control}
-                  name={`components.${index}.componentId`}
-                  render={({ field }) => (
-                    <FormItem className="flex-1">
-                      <FormLabel className="text-xs">{dict.products.component}</FormLabel>
-                      <Select
-                        items={Object.fromEntries(componentOptions.map((o) => [o.id, o.label]))}
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue placeholder={dict.products.selectComponent} />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {componentOptions.map((o) => (
-                            <SelectItem key={o.id} value={o.id}>
-                              {o.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
+            {parts.fields.map((row, i) => (
+              <div key={row.id} className="flex items-start gap-2">
+                <Field
+                  control={control}
+                  name={`components.${i}.componentId`}
+                  label={<span className="sr-only">{t.component}</span>}
+                  className="min-w-0 flex-1"
+                >
+                  {(field) => (
+                    <SearchSelect
+                      ref={field.ref}
+                      options={componentOptions}
+                      placeholder={t.selectComponent}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    />
                   )}
-                />
-                <FormField
-                  control={form.control}
-                  name={`components.${index}.quantity`}
-                  render={({ field }) => (
-                    <FormItem className="w-24">
-                      <FormLabel className="text-xs">{dict.common.quantity}</FormLabel>
-                      <FormControl>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
-                          {...field}
-                          onChange={(e) => field.onChange(e.target.valueAsNumber || 0)}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
+                </Field>
+                <Field
+                  control={control}
+                  name={`components.${i}.quantity`}
+                  label={<span className="sr-only">{dict.common.quantity}</span>}
+                  className="w-24"
+                >
+                  {(field) => (
+                    <NumberInput
+                      ref={field.ref}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    />
                   )}
-                />
+                </Field>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => remove(index)}
-                  aria-label={dict.products.removeComponent}
+                  className="mt-2"
+                  aria-label={t.removeComponent}
+                  onClick={() => parts.remove(i)}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 />
                 </Button>
               </div>
             ))}
@@ -281,86 +215,48 @@ export function ProductForm({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => append({ componentId: "", quantity: 1 })}
+              onClick={() => parts.append({ componentId: "", quantity: 1 })}
             >
-              <Plus className="mr-1 h-4 w-4" />
-              {dict.products.addComponent}
+              <Plus />
+              {t.addComponent}
             </Button>
           </div>
         )}
-        {!productId && carriesStock && (
+
+        {!productId && hasStock && (
           <div className="space-y-4 rounded-md border p-4">
             <div>
-              <p className="text-sm font-medium">{dict.products.openingStock}</p>
-              <p className="text-xs text-muted-foreground">
-                {dict.products.openingStockHelp}
-              </p>
+              <p className="text-sm font-medium">{t.openingStock}</p>
+              <p className="text-xs text-muted-foreground">{t.openingStockHelp}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="openingQuantity"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{dict.products.quantityOnHand}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        min="0"
-                        {...field}
-                        onChange={(e) => field.onChange(e.target.valueAsNumber || 0)}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+              <Field control={control} name="openingQuantity" label={t.quantityOnHand}>
+                {(field) => (
+                  <NumberInput
+                    ref={field.ref}
+                    value={field.value}
+                    onValueChange={field.onChange}
+                  />
                 )}
-              />
-              <FormField
-                control={form.control}
-                name="openingUnitCost"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{dict.products.costPerUnit}</FormLabel>
-                    <FormControl>
-                      <CurrencyInput value={field.value} onValueChange={(v) => field.onChange(v ?? 0)} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+              </Field>
+              <Field control={control} name="openingUnitCost" label={t.costPerUnit}>
+                {(field) => (
+                  <CurrencyInput
+                    ref={field.ref}
+                    value={field.value}
+                    onValueChange={(v) => field.onChange(v ?? 0)}
+                  />
                 )}
-              />
+              </Field>
             </div>
           </div>
         )}
-        <FormField
-          control={form.control}
-          name="isActive"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.status}</FormLabel>
-              <Select
-                items={{ active: dict.common.active, inactive: dict.common.inactive }}
-                value={field.value ? "active" : "inactive"}
-                onValueChange={(value) => field.onChange(value === "active")}
-              >
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={dict.accounts.selectStatus} />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="active">{dict.common.active}</SelectItem>
-                  <SelectItem value="inactive">{dict.common.inactive}</SelectItem>
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+
         <div className="flex gap-2">
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? dict.common.saving : productId ? dict.common.saveChanges : dict.products.createProduct}
+          <Button type="submit" disabled={busy}>
+            {busy ? dict.common.saving : productId ? dict.common.saveChanges : t.createProduct}
           </Button>
-          <Button type="button" variant="outline" onClick={() => router.push("/products")}>
+          <Button type="button" variant="outline" onClick={() => go(LIST)}>
             {dict.common.cancel}
           </Button>
         </div>

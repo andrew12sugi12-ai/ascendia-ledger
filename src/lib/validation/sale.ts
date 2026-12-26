@@ -1,15 +1,17 @@
 import { z } from "zod";
+import { dateField } from "@/lib/validation/date";
+import { quantityField } from "@/lib/validation/quantity";
 
 export const saleLineSchema = z.object({
   productId: z.string().min(1, "Product is required"),
-  quantity: z.number().positive("Quantity must be greater than zero"),
+  quantity: quantityField,
   unitPrice: z.number().min(0, "Unit price must be zero or more"),
 });
 
 export const saleSchema = z.object({
-  date: z.date(),
+  date: dateField,
   // Jatuh tempo — when this sale's payment is due. Optional (cash sales).
-  dueDate: z.date().optional(),
+  dueDate: dateField.optional(),
   customerId: z.string().min(1, "Customer is required"),
   salesmanId: z.string().optional().or(z.literal("")),
   paymentAccountId: z.string().min(1, "Payment account is required"),

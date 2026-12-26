@@ -1,18 +1,16 @@
 import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
+import { getDict, getLocale } from "@/lib/i18n/server";
 import { OwnerDashboard } from "@/components/dashboard/owner-dashboard";
 import { BookkeeperDashboard } from "@/components/dashboard/bookkeeper-dashboard";
 
 export default async function DashboardPage() {
-  const dict = await getDict();
-  const session = await auth();
-  const role = session?.user?.role;
+  const [dict, locale, session] = await Promise.all([getDict(), getLocale(), auth()]);
 
-  // Admins (owner / director) get the strategic overview; bookkeepers get the
+  // Admins (owner / director) get the state of the business; bookkeepers get the
   // accounting work queue. Warehouse and sales have their own home pages and
   // never reach here (walled off in middleware).
-  if (role === "ADMIN") {
-    return <OwnerDashboard dict={dict} />;
+  if (session?.user?.role === "ADMIN") {
+    return <OwnerDashboard dict={dict} locale={locale} />;
   }
-  return <BookkeeperDashboard dict={dict} />;
+  return <BookkeeperDashboard dict={dict} locale={locale} />;
 }

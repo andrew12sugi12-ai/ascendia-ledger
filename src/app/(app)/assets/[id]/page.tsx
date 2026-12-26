@@ -1,14 +1,10 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
-import { getFixedAsset } from "@/server/services/fixed-assets.service";
-import { listActiveAccounts } from "@/server/services/accounts.service";
-import { formatIDR } from "@/lib/currency";
+import { ConfirmButton } from "@/components/admin/confirm-button";
+import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
+import { AssetActions, RecordDepreciationButton } from "@/components/assets/asset-actions";
+import { BackLink } from "@/components/back-link";
+import { Details } from "@/components/details";
 import { Badge } from "@/components/ui/badge";
-import { RecordDepreciationButton } from "@/components/assets/record-depreciation";
-import { AssetActions } from "@/components/assets/asset-actions";
 import {
   Table,
   TableBody,
@@ -18,177 +14,216 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { monthName } from "@/lib/i18n/dates";
+import { fill } from "@/lib/i18n/fill";
+import { getDict, getLocale } from "@/lib/i18n/server";
+import { businessToday } from "@/lib/report-dates";
+import { cn } from "@/lib/utils";
+import { undoAssetStepAction } from "@/server/actions/fixed-assets.actions";
+import {
+  accountOption,
+  isCashBank,
+  isOtherDebt,
+  listActiveAccounts,
+} from "@/server/services/accounts.service";
+import { assetFigures, getFixedAsset, lastAssetStep } from "@/server/services/fixed-assets.service";
+
+const day = (date: Date) => date.toLocaleDateString("id-ID");
 
 export default async function AssetDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const dict = await getDict();
-  const t = dict.assets;
-  const session = await auth();
-  const role = session?.user.role;
-  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
-
-  const [asset, accounts] = await Promise.all([getFixedAsset(id), listActiveAccounts()]);
+  const [dict, locale, asset, accounts] = await Promise.all([
+    getDict(),
+    getLocale(),
+    getFixedAsset(id),
+    listActiveAccounts(),
+  ]);
   if (!asset) notFound();
 
-  const now = new Date();
-  const cost = Number(asset.acquisitionCost);
-  const postedDep = asset.entries.filter((e) => e.status === "POSTED").reduce((s, e) => s + Number(e.amount), 0);
-  const impairment = asset.events
-    .filter((e) => e.type === "REVALUATION" && e.resultAmount != null && Number(e.resultAmount) < 0)
-    .reduce((s, e) => s - Number(e.resultAmount), 0);
-  const accumulated = Math.round((postedDep + impairment) * 100) / 100;
-  const bookValue = Math.round((cost - accumulated) * 100) / 100;
+  const t = dict.assets;
+  const today = businessToday();
+  const { cost, accumulated, bookValue } = assetFigures(asset);
+  const disposed = asset.status === "DISPOSED";
+  const month = (date: Date) => monthName(date, locale, "short");
+  const account = (a: { code: string; name: string }) => `${a.code} — ${a.name}`;
 
-  const pick = (a: { id: string; code: string; name: string }) => ({ id: a.id, code: a.code, name: a.name });
-  const cashBankAccounts = accounts.filter((a) => a.type === "ASSET" && a.code.startsWith("10")).map(pick);
-  const fundingAccounts = accounts.filter((a) => (a.type === "ASSET" && a.code.startsWith("10")) || a.type === "LIABILITY").map(pick);
-
-  const methodLabel: Record<string, string> = { STRAIGHT_LINE: t.methodStraightLine, DECLINING_BALANCE: t.methodDeclining };
-  const statusLabel: Record<string, string> = {
-    ACTIVE: t.statusActive, FULLY_DEPRECIATED: t.statusFullyDepreciated, DISPOSED: t.statusDisposed,
-  };
-  const eventLabel: Record<string, string> = {
-    DISPOSAL: t.evDisposal, IMPROVEMENT: t.evImprovement, REVALUATION: t.evRevaluation,
-  };
-
-  const facts: { label: string; value: string }[] = [
-    { label: t.acquisitionCost, value: formatIDR(cost) },
-    { label: t.accumulatedDepreciation, value: formatIDR(accumulated) },
-    { label: t.bookValue, value: formatIDR(bookValue) },
-    { label: t.salvageValue, value: formatIDR(Number(asset.salvageValue)) },
-    { label: t.method, value: (methodLabel[asset.method] ?? "").split(" (")[0] },
-    { label: t.usefulLifeMonths, value: `${asset.usefulLifeMonths}` },
-    { label: t.acquisitionDate, value: asset.acquisitionDate.toLocaleDateString("id-ID") },
-    { label: t.assetAccount, value: `${asset.assetAccount.code} · ${asset.assetAccount.name}` },
-  ];
-
-  const totalDep = asset.entries.reduce((s, e) => s + Number(e.amount), 0);
+  const last = lastAssetStep(asset);
+  const lastText =
+    last &&
+    (last.type === "DEPRECIATION"
+      ? `${fill(dict.assetSteps.DEPRECIATION, { month: month(last.month.periodDate) })}: ${formatIDR(last.month.amount)}`
+      : `${dict.assetSteps[last.type]}, ${day(last.event.date)}`);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <Link href="/assets" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" /> {t.backToAssets}
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">{asset.name}</h1>
+          <BackLink href="/assets">{t.backToAssets}</BackLink>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+            {asset.name}
+            <Badge variant={asset.status === "ACTIVE" ? "secondary" : "outline"}>
+              {dict.assetStatuses[asset.status]}
+            </Badge>
+          </h1>
           <p className="text-sm text-muted-foreground">
-            {asset.category || ""}{asset.reference ? ` · ${asset.reference}` : ""}
+            {[asset.category, asset.reference].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <div className="flex flex-col items-start gap-3 sm:items-end">
-          <Badge variant={asset.status === "ACTIVE" ? "secondary" : "outline"}>
-            {statusLabel[asset.status] ?? asset.status}
-          </Badge>
-          {canManage && asset.status !== "DISPOSED" && (
-            <AssetActions assetId={asset.id} bookValue={bookValue} cashBankAccounts={cashBankAccounts} fundingAccounts={fundingAccounts} />
+        <div className="flex flex-wrap gap-2">
+          {!disposed && (
+            <AssetActions
+              assetId={asset.id}
+              bookValue={bookValue}
+              cashBankAccounts={accounts.filter(isCashBank).map(accountOption)}
+              fundingAccounts={accounts
+                .filter((a) => isCashBank(a) || isOtherDebt(a))
+                .map(accountOption)}
+            />
+          )}
+          {lastText ? (
+            <ConfirmButton
+              label={dict.undo.button}
+              title={dict.undo.title}
+              description={lastText}
+              body={dict.undo.body}
+              done={dict.undo.done}
+              action={undoAssetStepAction.bind(null, asset.id)}
+            />
+          ) : (
+            <ConfirmDeleteButton
+              description={asset.name}
+              body={t.deleteBody}
+              redirectTo="/assets"
+              action={undoAssetStepAction.bind(null, asset.id)}
+            />
           )}
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {facts.map((f) => (
-          <div key={f.label} className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">{f.label}</p>
-            <p className="mt-0.5 text-sm font-medium tabular-nums">{f.value}</p>
-          </div>
-        ))}
-      </div>
+      <Details
+        rows={[
+          [t.bookValue, disposed ? "—" : formatIDR(bookValue)],
+          [t.cost, formatIDR(cost)],
+          [t.accumulatedDepreciation, formatIDR(accumulated)],
+          [t.salvageValue, formatIDR(asset.salvageValue)],
+          [t.acquisitionDate, day(asset.acquisitionDate)],
+          [t.usefulLifeMonths, asset.usefulLifeMonths],
+          [t.method, dict.depreciationMethods[asset.method]],
+          [t.assetAccount, account(asset.assetAccount)],
+          [t.accumulatedAccount, account(asset.accumulatedAccount)],
+          [t.expenseAccount, account(asset.expenseAccount)],
+          [t.notes, asset.notes],
+        ]}
+      />
 
-      <div>
-        <h2 className="mb-2 text-sm font-semibold">{t.scheduleTitle}</h2>
-        <div className="overflow-x-auto rounded-xl border bg-card">
-          <Table>
-            <TableHeader>
+      <section className="space-y-3">
+        <h2 className="text-lg font-medium">{t.scheduleTitle}</h2>
+        <Table cards>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t.colPeriod}</TableHead>
+              <TableHead className="text-right">{t.colAmount}</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">{t.colBookValue}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {asset.entries.map((e) => {
+              const posted = e.status === "POSTED";
+              const amount = Number(e.amount);
+              const due = !posted && amount > 0 && e.periodDate <= today;
+              return (
+                <TableRow key={e.id}>
+                  <TableCell>
+                    <span className="mr-2 text-muted-foreground tabular-nums">{e.sequence}.</span>
+                    {month(e.periodDate)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{formatIDR(amount)}</TableCell>
+                  <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                    {formatIDR(e.bookValueAfter)}
+                  </TableCell>
+                  <TableCell className="max-sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {posted ? (
+                        <Badge variant="outline">{t.entryPosted}</Badge>
+                      ) : (
+                        <>
+                          {due && <Badge variant="destructive">{t.entryDue}</Badge>}
+                          {amount > 0 && (
+                            <RecordDepreciationButton
+                              entryId={e.id}
+                              month={month(e.periodDate)}
+                              date={e.periodDate}
+                              amount={amount}
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {asset.entries.length === 0 && (
               <TableRow>
-                <TableHead className="w-10">{t.colSeq}</TableHead>
-                <TableHead>{t.colPeriod}</TableHead>
-                <TableHead className="text-right">{t.colAmount}</TableHead>
-                <TableHead className="text-right">{t.colBookValue}</TableHead>
-                <TableHead>{t.status}</TableHead>
-                <TableHead className="text-right"></TableHead>
+                <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                  {t.nothingToDepreciate}
+                </TableCell>
               </TableRow>
-            </TableHeader>
+            )}
+          </TableBody>
+          {asset.entries.length > 0 && (
+            <TableFooter>
+              <TableRow>
+                <TableCell>{dict.common.total}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatIDR(asset.entries.reduce((sum, e) => sum + Number(e.amount), 0))}
+                </TableCell>
+                <TableCell className="hidden sm:table-cell" />
+                <TableCell className="max-sm:hidden" />
+              </TableRow>
+            </TableFooter>
+          )}
+        </Table>
+      </section>
+
+      {asset.events.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">{t.eventsTitle}</h2>
+          <Table>
             <TableBody>
-              {asset.entries.map((e) => {
-                const isDue = e.status !== "POSTED" && e.periodDate <= now && Number(e.amount) > 0;
+              {asset.events.map((e) => {
+                const result = Number(e.resultAmount ?? 0);
                 return (
                   <TableRow key={e.id}>
-                    <TableCell className="tabular-nums text-muted-foreground">{e.sequence}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {e.periodDate.toLocaleDateString("id-ID", { month: "short", year: "numeric" })}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(e.amount))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(e.bookValueAfter))}</TableCell>
-                    <TableCell>
-                      {e.status === "POSTED" ? (
-                        <Badge variant="outline">{t.entryPosted}</Badge>
-                      ) : isDue ? (
-                        <Badge variant="destructive">{t.entryDue}</Badge>
-                      ) : (
-                        <Badge variant="secondary">{t.entryPending}</Badge>
+                    <TableCell>{day(e.date)}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      {dict.assetSteps[e.type]}
+                      {e.note && (
+                        <span className="block text-xs text-muted-foreground">{e.note}</span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right">
-                      {e.status === "POSTED" ? (
-                        <span className="text-xs text-muted-foreground">{e.postedAt?.toLocaleDateString("id-ID")}</span>
-                      ) : canManage && Number(e.amount) > 0 ? (
-                        <RecordDepreciationButton
-                          entryId={e.id}
-                          sequence={e.sequence}
-                          amount={Number(e.amount)}
-                          periodDate={e.periodDate.toISOString().slice(0, 10)}
-                        />
-                      ) : null}
+                    <TableCell className="text-right tabular-nums">
+                      {formatIDR(e.amount)}
+                      {result !== 0 && (
+                        <span
+                          className={cn(
+                            "block text-xs",
+                            result > 0 ? "text-success" : "text-destructive"
+                          )}
+                        >
+                          {result > 0 ? "+" : "−"}
+                          {formatIDR(Math.abs(result))}
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell colSpan={2} className="text-right font-medium">{dict.common.total}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(Math.round(totalDep * 100) / 100)}</TableCell>
-                <TableCell colSpan={3} />
-              </TableRow>
-            </TableFooter>
           </Table>
-        </div>
-      </div>
-
-      {asset.events.length > 0 && (
-        <div>
-          <h2 className="mb-2 text-sm font-semibold">{t.eventsTitle}</h2>
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t.eventDate}</TableHead>
-                  <TableHead>{t.eventType}</TableHead>
-                  <TableHead className="text-right">{t.eventAmount}</TableHead>
-                  <TableHead className="text-right">{t.eventResult}</TableHead>
-                  <TableHead>{t.notes}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {asset.events.map((ev) => {
-                  const result = ev.resultAmount != null ? Number(ev.resultAmount) : null;
-                  return (
-                    <TableRow key={ev.id}>
-                      <TableCell className="whitespace-nowrap">{ev.date.toLocaleDateString("id-ID")}</TableCell>
-                      <TableCell>{eventLabel[ev.type] ?? ev.type}</TableCell>
-                      <TableCell className="text-right tabular-nums">{formatIDR(Number(ev.amount))}</TableCell>
-                      <TableCell className={`text-right tabular-nums ${result == null ? "" : result >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                        {result == null ? "—" : `${result >= 0 ? "+" : "−"}${formatIDR(Math.abs(result))}`}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{ev.note || "—"}</TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+        </section>
       )}
     </div>
   );

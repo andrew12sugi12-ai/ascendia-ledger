@@ -13,6 +13,9 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+# The company's clock. Without it the server runs on UTC, where it is still
+# yesterday until 07:00 in Jakarta.
+ENV TZ=Asia/Jakarta
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next

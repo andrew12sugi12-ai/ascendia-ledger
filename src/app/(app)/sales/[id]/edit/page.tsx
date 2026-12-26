@@ -1,64 +1,56 @@
-import { notFound } from "next/navigation";
-import { getDict } from "@/lib/i18n/server";
-import { getSale } from "@/server/services/sales.service";
-import { listActiveCustomers } from "@/server/services/customers.service";
-import { listSettlementAccounts } from "@/server/services/accounts.service";
-import { listSellableProducts } from "@/server/services/products.service";
-import { listActiveSalesmen } from "@/server/services/salesmen.service";
+import { notFound, redirect } from "next/navigation";
 import { SaleForm } from "@/components/sales/sale-form";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { isPosted } from "@/server/sale-status";
+import { loadSaleFormLists } from "@/server/services/sale-form.service";
+import { getSale } from "@/server/services/sales.service";
 
-export default async function EditSalePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const dict = await getDict();
+export default async function EditSalePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [sale, customers, accounts, products, salesmen] = await Promise.all([
-    getSale(id),
-    listActiveCustomers(),
-    listSettlementAccounts("sale"),
-    listSellableProducts(),
-    listActiveSalesmen(),
-  ]);
+  const [dict, sale] = await Promise.all([getDict(), getSale(id)]);
   if (!sale) notFound();
+  if (!isPosted(sale.status)) redirect(`/sales/${sale.id}`);
 
-  const customerSalesman = Object.fromEntries(
-    customers.filter((c) => c.salesmanId).map((c) => [c.id, c.salesmanId as string])
-  );
+  const lists = await loadSaleFormLists(sale);
+  const note = sale.deliveryNotes[0];
+  const locked = sale.salesReturns.length > 0
+    ? dict.sales.lockedByReturn
+    : note && fill(dict.sales.lockedByDelivery, { number: note.number });
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">
-        {dict.common.edit} — {dict.sales.saleTitle}
-      </h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{dict.sales.editSale}</h1>
+      {locked && (
+        <p className="max-w-3xl rounded-md border border-warning/50 bg-warning/10 p-4 text-sm">
+          {locked}
+        </p>
+      )}
       <SaleForm
-        saleId={sale.id}
-        customers={customers.map((c) => ({ id: c.id, label: c.name }))}
-        accounts={accounts.map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` }))}
-        products={products.map((p) => ({
-          id: p.id,
-          label: `${p.sku} — ${p.name}`,
-          quantityOnHand: Number(p.quantityOnHand),
-        }))}
-        salesmen={salesmen.map((s) => ({ id: s.id, label: s.name }))}
-        customerSalesman={customerSalesman}
-        defaultValues={{
-          date: sale.date,
-          dueDate: sale.dueDate ?? undefined,
-          customerId: sale.customerId,
-          salesmanId: sale.salesmanId ?? "",
-          paymentAccountId: sale.paymentAccountId,
-          reference: sale.reference ?? "",
-          isPpn: sale.isPpn,
-          fakturNumber: sale.fakturNumber ?? "",
-          discountRatePct: sale.discountRatePct != null ? Number(sale.discountRatePct) : undefined,
-          discountAmount: Number(sale.discountAmount) > 0 ? Number(sale.discountAmount) : undefined,
-          lines: sale.lines.map((l) => ({
-            productId: l.productId,
-            quantity: Number(l.quantity),
-            unitPrice: Number(l.unitPrice),
-          })),
+        {...lists}
+        sale={{
+          id: sale.id,
+          owed:
+            sale.paymentAccountId === lists.arAccountId
+              ? Number(sale.totalAmount) + Number(sale.ppnAmount)
+              : 0,
+          values: {
+            date: sale.date,
+            dueDate: sale.dueDate ?? undefined,
+            customerId: sale.customerId,
+            salesmanId: sale.salesmanId ?? "",
+            paymentAccountId: sale.paymentAccountId,
+            reference: sale.reference ?? "",
+            isPpn: sale.isPpn,
+            fakturNumber: sale.fakturNumber ?? "",
+            discountRatePct: sale.discountRatePct == null ? undefined : Number(sale.discountRatePct),
+            discountAmount: Number(sale.discountAmount) || undefined,
+            lines: sale.lines.map((l) => ({
+              productId: l.productId,
+              quantity: Number(l.quantity),
+              unitPrice: Number(l.unitPrice),
+            })),
+          },
         }}
       />
     </div>

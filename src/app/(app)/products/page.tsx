@@ -1,9 +1,7 @@
-import { listProducts } from "@/server/services/products.service";
-import { getDict } from "@/lib/i18n/server";
-import { formatIDR } from "@/lib/currency";
-import { LinkButton } from "@/components/ui/link-button";
 import { AdjustStockDialog } from "@/components/products/adjust-stock-dialog";
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
+import { SearchBox } from "@/components/ui/search-box";
 import {
   Table,
   TableBody,
@@ -13,118 +11,43 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import type { Dict } from "@/lib/i18n/dictionaries";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { stockValue, totalValue } from "@/lib/inventory-value";
+import { listProducts } from "@/server/services/products.service";
 
-export default async function ProductsPage() {
-  const dict = await getDict();
+const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
+
+export default async function ProductsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const [dict, products, { q = "" }] = await Promise.all([getDict(), listProducts(), searchParams]);
   const t = dict.products;
-  const products = await listProducts();
+  const rows = products.map((p) => ({ ...p, stock: stockValue(p) }));
+  const words = q.toLowerCase().split(/\s+/);
+  const found = rows.filter((p) =>
+    words.every((w) => `${p.sku} ${p.name}`.toLowerCase().includes(w))
+  );
 
-  type Row = (typeof products)[number];
-
-  // A product with a bill of materials is a bike (CKD or assembled).
+  // Anything with a parts list is a bike, whatever category it was given.
   const isBike = (p: Row) => p.components.length > 0 || p.category === "BICYCLE";
-  const nonBike = products.filter((p) => !isBike(p));
-
-  const bikes = products.filter(isBike);
-  const components = nonBike.filter((p) => p.category === "COMPONENT");
-  const packaging = nonBike.filter((p) => p.category === "PACKAGING");
-  // Everything left (SPAREPART, or legacy items not yet re-categorized).
-  const spareparts = nonBike.filter((p) => p.category !== "COMPONENT" && p.category !== "PACKAGING");
-
-  const value = (list: Row[]) =>
-    list.reduce((s, p) => s + Number(p.quantityOnHand) * Number(p.unitCost), 0);
-  const units = (list: Row[]) => list.reduce((s, p) => s + Number(p.quantityOnHand), 0);
-
-  // CKD bikes carry no stock; assembled bikes do. Bike-section value = the
-  // assembled bikes' own finished stock.
-  const bikesValue = value(bikes);
-  const componentsValue = value(components);
-  const packagingValue = value(packaging);
-  const sparepartsValue = value(spareparts);
-  const totalStockValue = bikesValue + componentsValue + packagingValue + sparepartsValue;
-
-  // For CKD bikes: per-unit build cost (sum of parts) and how many are buildable.
-  const bikeUnitCost = (p: Row) =>
-    p.components.reduce((s, c) => s + Number(c.quantity) * Number(c.component.unitCost), 0);
-  const bikeBuildable = (p: Row) =>
-    p.components.length
-      ? Math.floor(
-          Math.min(
-            ...p.components.map((c) =>
-              Number(c.quantity) > 0 ? Number(c.component.quantityOnHand) / Number(c.quantity) : 0
-            )
-          )
-        )
-      : 0;
-
-  const bikeLabel = (p: Row) => (p.assembled ? t.bikeTypeAssembled : t.bikeTypeCkd);
-
-  function FlatSection({ title, rows, total }: { title: string; rows: Row[]; total: number }) {
-    if (rows.length === 0) return null;
-    return (
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">{title}</h2>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t.sku}</TableHead>
-              <TableHead>{dict.common.name}</TableHead>
-              <TableHead className="text-right">{dict.common.quantity}</TableHead>
-              <TableHead className="text-right">{t.unitCost}</TableHead>
-              <TableHead className="text-right">{t.stockValue}</TableHead>
-              <TableHead>{dict.common.status}</TableHead>
-              <TableHead className="text-right">{dict.common.actions}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((p) => {
-              const qty = Number(p.quantityOnHand);
-              const cost = Number(p.unitCost);
-              return (
-                <TableRow key={p.id}>
-                  <TableCell className="font-mono">{p.sku}</TableCell>
-                  <TableCell>{p.name}</TableCell>
-                  <TableCell className="text-right">{qty}</TableCell>
-                  <TableCell className="text-right">{formatIDR(cost)}</TableCell>
-                  <TableCell className="text-right">{formatIDR(qty * cost)}</TableCell>
-                  <TableCell>
-                    <Badge variant={p.isActive ? "default" : "secondary"}>
-                      {p.isActive ? dict.common.active : dict.common.inactive}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <AdjustStockDialog
-                      productId={p.id}
-                      productLabel={`${p.sku} — ${p.name}`}
-                      currentQuantity={qty}
-                    />
-                    <LinkButton href={`/products/${p.id}/edit`} variant="ghost" size="sm">
-                      {dict.common.edit}
-                    </LinkButton>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-          <TableFooter>
-            <TableRow>
-              <TableCell colSpan={2}>{dict.common.total}</TableCell>
-              <TableCell className="text-right">{units(rows)}</TableCell>
-              <TableCell />
-              <TableCell className="text-right">{formatIDR(total)}</TableCell>
-              <TableCell colSpan={2} />
-            </TableRow>
-          </TableFooter>
-        </Table>
-      </section>
-    );
-  }
+  const groups = [
+    { label: dict.categories.BICYCLE, has: isBike },
+    ...(["COMPONENT", "PACKAGING", "SPAREPART"] as const).map((category) => ({
+      label: dict.categories[category],
+      has: (p: Row) => !isBike(p) && p.category === category,
+    })),
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <LinkButton href="/reports/inventory/sparepart" variant="outline">
             {dict.reports.downloadPdf}
           </LinkButton>
@@ -132,94 +55,146 @@ export default async function ProductsPage() {
         </div>
       </div>
 
-      {/* Summary by category */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {[
-          { label: t.bicycle, val: bikesValue, n: bikes.length },
-          { label: t.categoryComponent, val: componentsValue, n: components.length },
-          { label: t.categoryPackaging, val: packagingValue, n: packaging.length },
-          { label: t.sparepart, val: sparepartsValue, n: spareparts.length },
-        ].map((c) => (
-          <div key={c.label} className="rounded-lg border bg-card p-4">
-            <p className="text-sm font-medium text-muted-foreground">{c.label}</p>
-            <p className="mt-1 text-xl font-semibold">{formatIDR(c.val)}</p>
-            <p className="text-xs text-muted-foreground">{c.n} SKU</p>
-          </div>
-        ))}
-        <div className="rounded-lg border bg-primary/5 p-4">
-          <p className="text-sm font-medium text-muted-foreground">{dict.common.total}</p>
-          <p className="mt-1 text-xl font-semibold">{formatIDR(totalStockValue)}</p>
-        </div>
-      </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-5">
+        {groups.map(({ label, has }) => {
+          const group = rows.filter(has);
+          return (
+            <Worth
+              key={label}
+              label={label}
+              value={totalValue(group)}
+              note={fill(t.categoryCount, { n: group.length })}
+            />
+          );
+        })}
+        <Worth
+          label={dict.common.total}
+          value={totalValue(rows)}
+          note={fill(t.categoryCount, { n: rows.length })}
+          className="col-span-2 lg:col-span-1"
+        />
+      </dl>
 
-      {/* Bicycles: each bike with its buildable count and per-unit cost */}
-      {bikes.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-lg font-medium">{t.bicycle}</h2>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t.sku}</TableHead>
-                <TableHead>{dict.common.name}</TableHead>
-                <TableHead className="text-right">{dict.common.quantity}</TableHead>
-                <TableHead className="text-right">{t.unitCost}</TableHead>
-                <TableHead className="text-right">{t.stockValue}</TableHead>
-                <TableHead>{dict.common.status}</TableHead>
-                <TableHead className="text-right">{dict.common.actions}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {bikes.map((bike) => {
-                const qty = Number(bike.quantityOnHand);
-                const cost = bike.assembled ? Number(bike.unitCost) : bikeUnitCost(bike);
-                return (
-                  <TableRow key={bike.id}>
-                    <TableCell className="font-mono">{bike.sku}</TableCell>
-                    <TableCell>
-                      {bike.name}
-                      <Badge variant="outline" className="ml-2 align-middle">
-                        {bikeLabel(bike)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {bike.assembled ? (
-                        qty
-                      ) : (
-                        <>
-                          {bikeBuildable(bike)}
-                          <span className="ml-1 text-xs text-muted-foreground">{t.buildable}</span>
-                        </>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">{formatIDR(cost)}</TableCell>
-                    <TableCell className="text-right">
-                      {bike.assembled ? formatIDR(qty * cost) : "—"}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={bike.isActive ? "default" : "secondary"}>
-                        {bike.isActive ? dict.common.active : dict.common.inactive}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <LinkButton href={`/products/${bike.id}/edit`} variant="ghost" size="sm">
-                        {dict.common.edit}
-                      </LinkButton>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </section>
-      )}
+      <SearchBox placeholder={t.searchHint} />
 
-      <FlatSection title={t.categoryComponent} rows={components} total={componentsValue} />
-      <FlatSection title={t.categoryPackaging} rows={packaging} total={packagingValue} />
-      <FlatSection title={t.sparepart} rows={spareparts} total={sparepartsValue} />
-
-      {products.length === 0 && (
-        <p className="text-center text-muted-foreground">{t.noProducts}</p>
+      {groups.map(({ label, has }) => {
+        const group = found.filter(has);
+        return group.length > 0 && <Group key={label} title={label} rows={group} dict={dict} />;
+      })}
+      {found.length === 0 && (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {rows.length === 0 ? t.noProducts : dict.list.nothing}
+        </p>
       )}
     </div>
+  );
+}
+
+type Row = Awaited<ReturnType<typeof listProducts>>[number] & {
+  stock: ReturnType<typeof stockValue>;
+};
+
+function Worth({
+  label,
+  value,
+  note,
+  className,
+}: {
+  label: string;
+  value: number;
+  note: string;
+  className?: string;
+}) {
+  return (
+    <div className={`bg-card p-4 ${className ?? ""}`}>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-1 font-semibold tabular-nums sm:text-lg">{formatIDR(value)}</dd>
+      <dd className="text-xs text-muted-foreground">{note}</dd>
+    </div>
+  );
+}
+
+function Group({ title, rows, dict }: { title: string; rows: Row[]; dict: Dict }) {
+  const t = dict.products;
+  // Units of a CKD bike are not in stock; they would count its parts twice.
+  const units = rows.reduce((sum, p) => sum + (p.stock.ckd ? 0 : p.stock.quantity), 0);
+  return (
+    <section className="space-y-3">
+      <h2 className="text-lg font-medium">{title}</h2>
+      <Table cards>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{dict.common.name}</TableHead>
+            <TableHead className="text-right">{dict.common.quantity}</TableHead>
+            <TableHead className="hidden text-right lg:table-cell">{t.listPriceShort}</TableHead>
+            <TableHead className="text-right">{t.unitCost}</TableHead>
+            <TableHead className="text-right">{t.stockValue}</TableHead>
+            <TableHead />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((p) => {
+            const { ckd, quantity, unitCost, value } = p.stock;
+            const reserved = Number(p.reservedQty);
+            return (
+              <TableRow key={p.id}>
+                <TableCell className="whitespace-normal">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="font-mono">{p.sku}</span>
+                    {p.components.length > 0 && (
+                      <Badge variant="outline">
+                        {ckd ? t.bikeTypeCkd : t.bikeTypeAssembled}
+                      </Badge>
+                    )}
+                    {!p.isActive && <Badge variant="secondary">{dict.common.inactive}</Badge>}
+                  </span>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {ckd ? fill(t.canBuild, { n: qty(quantity) }) : qty(quantity)}
+                  {reserved > 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                      {fill(t.reservedNote, { n: qty(reserved) })}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                  {Number(p.unitPrice) > 0 ? formatIDR(p.unitPrice) : "—"}
+                </TableCell>
+                <TableCell className="text-right tabular-nums max-sm:text-left">
+                  <span className="text-xs text-muted-foreground sm:hidden">{t.unitCost} </span>
+                  {formatIDR(unitCost)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {ckd ? "—" : formatIDR(value)}
+                </TableCell>
+                <TableCell className="text-right max-sm:col-span-2 max-sm:-ml-3 max-sm:text-left">
+                  <LinkButton href={`/products/${p.id}/edit`} variant="ghost" size="sm">
+                    {dict.common.edit}
+                  </LinkButton>
+                  {!ckd && (
+                    <AdjustStockDialog
+                      product={{ id: p.id, label: `${p.sku} — ${p.name}`, quantity }}
+                    />
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableCell>{dict.common.total}</TableCell>
+            <TableCell className="text-right tabular-nums">{units > 0 && qty(units)}</TableCell>
+            <TableCell className="hidden lg:table-cell" />
+            <TableCell className="max-sm:hidden" />
+            <TableCell className="text-right tabular-nums max-sm:col-span-2">
+              {formatIDR(totalValue(rows))}
+            </TableCell>
+            <TableCell className="max-sm:hidden" />
+          </TableRow>
+        </TableFooter>
+      </Table>
+    </section>
   );
 }

@@ -1,29 +1,39 @@
-import { notFound } from "next/navigation";
-import { getDict } from "@/lib/i18n/server";
-import { getSale } from "@/server/services/sales.service";
-import { getReturnedQtyByProduct } from "@/server/services/sales-return.service";
+import { notFound, redirect } from "next/navigation";
 import { SalesReturnForm } from "@/components/returns/sales-return-form";
+import { getDict } from "@/lib/i18n/server";
+import { isPosted } from "@/server/sale-status";
+import { POSTING_ACCOUNTS } from "@/server/services/posting-accounts";
+import { getSaleForReturn, returnBasis } from "@/server/services/sales-return.service";
 
-export default async function SaleReturnPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const dict = await getDict();
+export default async function SaleReturnPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const sale = await getSale(id);
+  const [dict, sale] = await Promise.all([getDict(), getSaleForReturn(id)]);
   if (!sale) notFound();
+  if (!isPosted(sale.status)) redirect(`/sales/${sale.id}`);
 
-  const returnedByProduct = await getReturnedQtyByProduct(sale.id);
+  // Returns are counted per product. When a product is on several lines, what came
+  // back is taken off the first line first.
+  const returned = new Map<string, number>();
+  for (const l of sale.salesReturns.flatMap((r) => r.lines)) {
+    returned.set(l.productId, (returned.get(l.productId) ?? 0) + Number(l.quantity));
+  }
+  const lines = sale.lines.map((l) => {
+    const sold = Number(l.quantity);
+    const left = returned.get(l.productId) ?? 0;
+    const alreadyReturned = Math.min(sold, left);
+    returned.set(l.productId, left - alreadyReturned);
+    return {
+      saleLineId: l.id,
+      sku: l.product.sku,
+      name: l.product.name,
+      sold,
+      alreadyReturned,
+      unitPrice: Number(l.unitPrice),
+    };
+  });
 
-  const lines = sale.lines.map((l) => ({
-    saleLineId: l.id,
-    sku: l.product.sku,
-    name: l.product.name,
-    sold: Number(l.quantity),
-    alreadyReturned: returnedByProduct.get(l.productId) ?? 0,
-    unitPrice: Number(l.unitPrice),
-  }));
+  const { code, name } = sale.paymentAccount;
+  const onCredit = code === POSTING_ACCOUNTS.receivable.code;
 
   return (
     <div className="space-y-6">
@@ -34,7 +44,12 @@ export default async function SaleReturnPage({
           {sale.reference ? ` · ${sale.reference}` : ""}
         </p>
       </div>
-      <SalesReturnForm saleId={sale.id} lines={lines} />
+      <SalesReturnForm
+        saleId={sale.id}
+        lines={lines}
+        basis={returnBasis(sale)}
+        refundFrom={onCredit ? null : `${code} — ${name}`}
+      />
     </div>
   );
 }

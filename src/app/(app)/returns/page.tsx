@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { getDict } from "@/lib/i18n/server";
-import { listSalesReturns } from "@/server/services/sales-return.service";
-import { formatIDR } from "@/lib/currency";
+import { ListFilters } from "@/components/ui/list-filters";
+import { Pager } from "@/components/ui/pager";
 import {
   Table,
   TableBody,
@@ -10,49 +9,76 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { readListFilter, type SearchParams } from "@/lib/list-params";
+import { listSalesReturns } from "@/server/services/sales-return.service";
 
-export default async function ReturnsPage() {
-  const dict = await getDict();
+export default async function ReturnsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const [dict, params] = await Promise.all([getDict(), searchParams]);
   const t = dict.returns;
-  const returns = await listSalesReturns();
+  const filter = readListFilter(params);
+  const { rows, total } = await listSalesReturns(filter);
+  const filtered = !!(filter.q || filter.from || filter.to);
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+        <p className="text-sm text-muted-foreground">{fill(t.pickSale, { button: t.newReturn })}</p>
+      </div>
+      <ListFilters placeholder={t.searchHint} />
 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{dict.common.date}</TableHead>
-            <TableHead>{t.number}</TableHead>
+            <TableHead className="hidden sm:table-cell">{dict.common.date}</TableHead>
             <TableHead>{dict.sales.customer}</TableHead>
-            <TableHead>{t.reason}</TableHead>
+            <TableHead className="hidden sm:table-cell">{t.number}</TableHead>
+            <TableHead className="hidden md:table-cell">{t.reason}</TableHead>
             <TableHead className="text-right">{t.returnValue}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {returns.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell>
-                <Link href={`/returns/${r.id}`} className="hover:underline">
-                  {r.date.toLocaleDateString("id-ID")}
-                </Link>
-              </TableCell>
-              <TableCell className="font-mono">{r.number || r.id.slice(0, 8).toUpperCase()}</TableCell>
-              <TableCell>{r.customer.name}</TableCell>
-              <TableCell className="text-muted-foreground">{r.reason || "—"}</TableCell>
-              <TableCell className="text-right">{formatIDR(r.totalAmount)}</TableCell>
-            </TableRow>
-          ))}
-          {returns.length === 0 && (
+          {rows.map((r) => {
+            const date = r.date.toLocaleDateString("id-ID");
+            const number = r.number || r.id.slice(0, 8).toUpperCase();
+            return (
+              <TableRow key={r.id}>
+                <TableCell className="hidden sm:table-cell">{date}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <Link href={`/returns/${r.id}`} className="font-medium hover:underline">
+                    {r.customer.name}
+                  </Link>
+                  <p className="text-xs text-muted-foreground sm:hidden">
+                    {date} · {number}
+                  </p>
+                </TableCell>
+                <TableCell className="hidden font-mono sm:table-cell">{number}</TableCell>
+                <TableCell className="hidden whitespace-normal text-muted-foreground md:table-cell">
+                  {r.reason || "—"}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {formatIDR(Number(r.totalAmount) + Number(r.ppnAmount))}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={5} className="text-center text-muted-foreground">
-                {t.noReturns}
+              <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                {filtered ? dict.list.nothing : t.noReturns}
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
+      <Pager page={filter.page} total={total} params={params} />
     </div>
   );
 }

@@ -11,8 +11,9 @@ export default async function EditCustomerPage({
 }) {
   const dict = await getDict();
   const { id } = await params;
-  const [customer, salesmen] = await Promise.all([getCustomer(id), listActiveSalesmen()]);
+  const customer = await getCustomer(id);
   if (!customer) notFound();
+  const salesmen = await listActiveSalesmen(customer.salesmanId);
 
   return (
     <div className="space-y-6">
@@ -30,6 +31,7 @@ export default async function EditCustomerPage({
           city: customer.city ?? "",
           npwp: customer.npwp ?? "",
           isActive: customer.isActive,
+          openingBalance: Number(customer.openingBalance),
           creditLimit: Number(customer.creditLimit),
           termDays: customer.termDays,
           cashOnly: customer.cashOnly,

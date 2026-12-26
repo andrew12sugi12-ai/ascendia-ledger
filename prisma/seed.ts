@@ -94,34 +94,18 @@ const CHART_OF_ACCOUNTS: {
 ];
 
 async function main() {
-  // The chart of accounts is seeded ONLY on a brand-new (empty) database.
-  // Once accounts exist, they are owned by the user via the UI — renames and
-  // deletions must survive every future deploy, so the seed never updates or
-  // re-creates them. New accounts required by new features are added through a
-  // migration (INSERT ... ON CONFLICT DO NOTHING), which runs exactly once.
-  const accountCount = await prisma.account.count();
-  if (accountCount === 0) {
-    for (const account of CHART_OF_ACCOUNTS) {
-      await prisma.account.create({
-        data: {
-          code: account.code,
-          name: account.name,
-          type: account.type,
-          normalBalance: account.normalBalance,
-          expenseCategory: account.expenseCategory ?? null,
-          isLongTerm: account.isLongTerm ?? false,
-        },
-      });
-    }
-    console.log(`Seeded ${CHART_OF_ACCOUNTS.length} chart of accounts entries.`);
-  } else {
-    console.log(
-      `Accounts already exist (${accountCount}); leaving the chart of accounts untouched.`,
-    );
-  }
+  // Everything here happens ONLY on a brand-new database, which has no users yet.
+  // Once the company works with it, the accounts belong to the user: renames and
+  // deletions must survive every future deploy, so the seed never touches them
+  // again. Accounts that a new feature needs are added by a migration
+  // (INSERT ... ON CONFLICT DO NOTHING), so some may be here already.
+  if ((await prisma.user.count()) === 0) {
+    const { count } = await prisma.account.createMany({
+      data: CHART_OF_ACCOUNTS,
+      skipDuplicates: true,
+    });
+    console.log(`Seeded ${count} chart of accounts entries.`);
 
-  const userCount = await prisma.user.count();
-  if (userCount === 0) {
     const name = process.env.ADMIN_NAME || "Admin";
     const email = process.env.ADMIN_EMAIL || "admin@ascendia.local";
     const password = process.env.ADMIN_PASSWORD || "change-me-now";
@@ -136,7 +120,7 @@ async function main() {
     });
     console.log(`Created initial admin user: ${email}`);
   } else {
-    console.log("Users already exist, skipping admin creation.");
+    console.log("The database is in use already; nothing to seed.");
   }
 }
 

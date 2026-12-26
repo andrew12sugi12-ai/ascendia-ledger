@@ -1,23 +1,17 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Input } from "@/components/ui/input";
+import { useI18n } from "@/components/i18n-provider";
+import { AddressDate } from "@/components/ui/address-filter";
 
+/** `defaultValue` is the month shown when none was picked, as YYYY-MM. */
 export function MonthFilter({ defaultValue }: { defaultValue: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const value = searchParams.get("month") ?? defaultValue;
-
+  const { dict } = useI18n();
   return (
-    <Input
+    <AddressDate
+      name="month"
       type="month"
-      value={value}
-      onChange={(e) => {
-        const params = new URLSearchParams(searchParams.toString());
-        params.set("month", e.target.value);
-        router.push(`${pathname}?${params.toString()}`);
-      }}
+      fallback={defaultValue}
+      aria-label={dict.common.month}
       className="w-44"
     />
   );

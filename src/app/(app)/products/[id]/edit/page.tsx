@@ -1,32 +1,39 @@
 import { notFound } from "next/navigation";
-import { getDict } from "@/lib/i18n/server";
-import { getProduct, listComponentCandidates } from "@/server/services/products.service";
-import { ProductForm } from "@/components/products/product-form";
 import { DeleteProductDialog } from "@/components/products/delete-product-dialog";
+import { ProductForm } from "@/components/products/product-form";
 import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { stockValue } from "@/lib/inventory-value";
+import { getProduct, listComponentCandidates } from "@/server/services/products.service";
 
-export default async function EditProductPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const dict = await getDict();
+export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const product = await getProduct(id);
+  const [dict, product] = await Promise.all([getDict(), getProduct(id)]);
   if (!product) notFound();
-  const candidates = await listComponentCandidates(product.id);
+  const t = dict.products;
+  // A part that was switched off is still on the parts list.
+  const candidates = await listComponentCandidates(
+    product.id,
+    product.components.map((c) => c.componentId)
+  );
+  const stock = stockValue(product);
+  const cost = formatIDR(stock.unitCost);
+  const quantity = stock.quantity.toLocaleString("id-ID");
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">{dict.products.editProduct}</h1>
-      <p className="text-sm text-muted-foreground">
-        {dict.products.currentStock
-          .replace("{qty}", String(Number(product.quantityOnHand)))
-          .replace("{cost}", formatIDR(product.unitCost))}
-      </p>
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{t.editProduct}</h1>
+        <p className="text-sm text-muted-foreground">
+          {stock.ckd
+            ? `${fill(t.canBuild, { n: quantity })} · ${t.unitCost}: ${cost}`
+            : fill(t.currentStock, { qty: quantity, cost })}
+        </p>
+      </div>
       <ProductForm
         productId={product.id}
-        componentOptions={candidates.map((c) => ({ id: c.id, label: `${c.sku} — ${c.name}` }))}
+        componentOptions={candidates.map((p) => ({ id: p.id, label: `${p.sku} — ${p.name}` }))}
         defaultValues={{
           sku: product.sku,
           name: product.name,
@@ -34,9 +41,9 @@ export default async function EditProductPage({
           category: product.category,
           unitPrice: Number(product.unitPrice),
           isActive: product.isActive,
-          components: product.components.map((pc) => ({
-            componentId: pc.componentId,
-            quantity: Number(pc.quantity),
+          components: product.components.map((c) => ({
+            componentId: c.componentId,
+            quantity: Number(c.quantity),
           })),
           assembled: product.assembled,
           assemblyCommission: Number(product.assemblyCommission),

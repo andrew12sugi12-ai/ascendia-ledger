@@ -1,38 +1,30 @@
-import Link from "next/link";
-import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
-import { listActiveAccounts } from "@/server/services/accounts.service";
+import { BackLink } from "@/components/back-link";
 import { LoanForm } from "@/components/loans/loan-form";
+import { getDict } from "@/lib/i18n/server";
+import {
+  accountOption,
+  isCashBank,
+  isOtherDebt,
+  listActiveAccounts,
+} from "@/server/services/accounts.service";
 
 export default async function NewLoanPage() {
-  const dict = await getDict();
+  const [dict, accounts] = await Promise.all([getDict(), listActiveAccounts()]);
   const t = dict.loans;
-  const session = await auth();
-  const role = session?.user.role;
-  if (role !== "ADMIN" && role !== "BOOKKEEPER") redirect("/liabilities/loans");
-
-  const accounts = await listActiveAccounts();
-  const pick = (a: { id: string; code: string; name: string }) => ({ id: a.id, code: a.code, name: a.name });
-  const liabilityAccounts = accounts.filter((a) => a.type === "LIABILITY").map(pick);
-  const cashBankAccounts = accounts.filter((a) => a.type === "ASSET" && a.code.startsWith("10")).map(pick);
-  const expenseAccounts = accounts.filter((a) => a.type === "EXPENSE").map(pick);
+  const idOf = (code: string) => accounts.find((a) => a.code === code)?.id ?? "";
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
-        <Link href="/liabilities/loans" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-4" /> {t.backToLoans}
-        </Link>
+        <BackLink href="/liabilities/loans">{t.backToLoans}</BackLink>
         <h1 className="text-2xl font-semibold tracking-tight">{t.newLoan}</h1>
       </div>
       <LoanForm
-        liabilityAccounts={liabilityAccounts}
-        cashBankAccounts={cashBankAccounts}
-        expenseAccounts={expenseAccounts}
-        defaultLoanAccountId={liabilityAccounts.find((a) => a.code === "2100")?.id}
-        defaultInterestAccountId={expenseAccounts.find((a) => a.code === "6080")?.id}
+        loanAccounts={accounts.filter(isOtherDebt).map(accountOption)}
+        cashBankAccounts={accounts.filter(isCashBank).map(accountOption)}
+        expenseAccounts={accounts.filter((a) => a.type === "EXPENSE").map(accountOption)}
+        loanAccountId={idOf("2100")}
+        interestAccountId={idOf("6080")}
       />
     </div>
   );

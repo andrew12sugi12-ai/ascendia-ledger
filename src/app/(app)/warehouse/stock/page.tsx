@@ -1,6 +1,4 @@
-import { getDict } from "@/lib/i18n/server";
-import { listStock } from "@/server/services/warehouse.service";
-import { Badge } from "@/components/ui/badge";
+import { SearchBox } from "@/components/ui/search-box";
 import {
   Table,
   TableBody,
@@ -9,61 +7,65 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { StockSearch } from "@/components/warehouse/stock-search";
+import { getDict } from "@/lib/i18n/server";
+import { cn } from "@/lib/utils";
+import { listStock } from "@/server/services/warehouse.service";
 
-function fmtQty(n: number) {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
-}
+const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 export default async function WarehouseStockPage({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
-  const dict = await getDict();
+  const [dict, { q }] = await Promise.all([getDict(), searchParams]);
   const t = dict.warehouse;
-  const { q } = await searchParams;
   const rows = await listStock(q);
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{t.stockTitle}</h1>
-        <p className="text-sm text-muted-foreground">{t.stockHelp}</p>
+        <p className="max-w-2xl text-sm text-muted-foreground">{t.stockHelp}</p>
       </div>
-
-      <StockSearch placeholder={t.search} defaultValue={q ?? ""} />
+      <SearchBox placeholder={t.search} />
 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{t.sku}</TableHead>
-            <TableHead>{t.name}</TableHead>
+            <TableHead>{t.item}</TableHead>
             <TableHead className="text-right">{t.onHand}</TableHead>
-            <TableHead className="text-right">{t.reserved}</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{t.reserved}</TableHead>
             <TableHead className="text-right">{t.available}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((r) => (
             <TableRow key={r.id}>
-              <TableCell className="font-mono text-xs">{r.sku}</TableCell>
-              <TableCell>{r.name}</TableCell>
-              <TableCell className="text-right">{fmtQty(r.onHand)}</TableCell>
-              <TableCell className="text-right text-muted-foreground">
-                {r.reserved > 0 ? fmtQty(r.reserved) : "—"}
+              <TableCell className="whitespace-normal">
+                {r.name}
+                <span className="block font-mono text-xs text-muted-foreground">{r.sku}</span>
               </TableCell>
-              <TableCell className="text-right">
-                <Badge variant={r.available <= 0 ? "destructive" : "outline"}>
-                  {fmtQty(r.available)}
-                </Badge>
+              <TableCell className="text-right tabular-nums">
+                {r.onHand === null ? "—" : qty(r.onHand)}
+              </TableCell>
+              <TableCell className="hidden text-right text-muted-foreground tabular-nums sm:table-cell">
+                {r.reserved > 0 ? qty(r.reserved) : "—"}
+              </TableCell>
+              <TableCell
+                className={cn(
+                  "text-right font-medium tabular-nums",
+                  r.available <= 0 && "text-destructive"
+                )}
+              >
+                {qty(r.available)}
               </TableCell>
             </TableRow>
           ))}
           {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={5} className="text-center text-muted-foreground">
-                —
+              <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                {t.noStockFound}
               </TableCell>
             </TableRow>
           )}

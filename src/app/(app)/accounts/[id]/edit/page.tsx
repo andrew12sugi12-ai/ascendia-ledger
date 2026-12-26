@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import { getAccount } from "@/server/services/accounts.service";
+import { isPostingAccount } from "@/server/services/posting-accounts";
 import { AccountForm } from "@/components/accounts/account-form";
 
 export default async function EditAccountPage({
@@ -18,6 +19,7 @@ export default async function EditAccountPage({
       <h1 className="text-2xl font-semibold tracking-tight">{dict.accounts.editAccount}</h1>
       <AccountForm
         accountId={account.id}
+        fixed={isPostingAccount(account.code)}
         defaultValues={{
           code: account.code,
           name: account.name,

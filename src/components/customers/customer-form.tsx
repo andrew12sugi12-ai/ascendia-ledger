@@ -1,47 +1,34 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { ContactFields, ContactStatusFields } from "@/components/contacts/contact-fields";
 import { useI18n } from "@/components/i18n-provider";
-
+import { Button } from "@/components/ui/button";
+import { CurrencyInput } from "@/components/ui/currency-input";
+import { Field, Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/ui/number-input";
+import { OptionSelect, type Option } from "@/components/ui/option-select";
+import { useAction } from "@/components/use-action";
 import { customerSchema, type CustomerInput } from "@/lib/validation/customer";
 import { createCustomerAction, updateCustomerAction } from "@/server/actions/customers.actions";
-import { Button } from "@/components/ui/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
-type Option = { id: string; label: string };
+const NOBODY = "none";
 
 export function CustomerForm({
   customerId,
   defaultValues,
-  salesmen = [],
+  salesmen,
 }: {
   customerId?: string;
   defaultValues?: CustomerInput;
-  salesmen?: Option[];
+  salesmen: Option[];
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
+  const t = dict.contacts;
+  const { run, go, busy } = useAction();
   const form = useForm<CustomerInput>({
     resolver: zodResolver(customerSchema),
     defaultValues: defaultValues ?? {
@@ -61,293 +48,97 @@ export function CustomerForm({
       salesmanId: "",
     },
   });
+  const { control } = form;
 
-  const NONE = "__none__";
-  const salesmanItems = {
-    [NONE]: dict.contacts.noSalesman,
-    ...Object.fromEntries(salesmen.map((s) => [s.id, s.label])),
-  };
-
-  async function onSubmit(values: CustomerInput) {
-    setIsSubmitting(true);
-    try {
-      if (customerId) {
-        await updateCustomerAction(customerId, values);
-        toast.success(dict.contacts.customerUpdated);
-      } else {
-        await createCustomerAction(values);
-        toast.success(dict.contacts.customerCreated);
+  const onSubmit = (values: CustomerInput) =>
+    run(
+      () => (customerId ? updateCustomerAction(customerId, values) : createCustomerAction(values)),
+      ({ id }) => {
+        toast.success(customerId ? t.customerUpdated : t.customerCreated);
+        go(`/customers/${id}`);
       }
-      router.push("/customers");
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+    );
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="max-w-lg space-y-4">
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.name}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.contacts.customerName} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="contactName"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.contactName}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.common.optional} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="phone"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.phone}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.common.optional} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="email"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.email}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.common.optional} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="address"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.address}</FormLabel>
-              <FormControl>
-                <Input placeholder={dict.common.optional} {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="province"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.contacts.province}</FormLabel>
-                <FormControl>
-                  <Input placeholder={dict.contacts.provincePlaceholder} {...field} value={field.value ?? ""} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="city"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.contacts.city}</FormLabel>
-                <FormControl>
-                  <Input placeholder={dict.contacts.cityPlaceholder} {...field} value={field.value ?? ""} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
-        <FormField
-          control={form.control}
-          name="npwp"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.contacts.npwp}</FormLabel>
-              <FormControl>
-                <Input placeholder="00.000.000.0-000.000" {...field} value={field.value ?? ""} />
-              </FormControl>
-              <p className="text-xs text-muted-foreground">{dict.contacts.npwpHelp}</p>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <div className="rounded-md border p-4 space-y-4">
-          <p className="text-sm font-medium">{dict.contacts.creditControl}</p>
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="max-w-2xl space-y-4">
+        <ContactFields>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField
-              control={form.control}
-              name="creditLimit"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dict.contacts.creditLimit}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="1"
-                      value={field.value ?? 0}
-                      onChange={(e) => field.onChange(e.target.valueAsNumber || 0)}
-                    />
-                  </FormControl>
-                  <p className="text-xs text-muted-foreground">{dict.contacts.creditLimitHelp}</p>
-                  <FormMessage />
-                </FormItem>
+            <Field control={control} name="city" label={t.city}>
+              {(field) => (
+                <Input placeholder={t.cityPlaceholder} {...field} value={field.value ?? ""} />
               )}
-            />
-            <FormField
-              control={form.control}
-              name="termDays"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dict.contacts.termDays}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="number"
-                      min={0}
-                      step="1"
-                      value={field.value ?? 0}
-                      onChange={(e) => field.onChange(e.target.valueAsNumber || 0)}
-                    />
-                  </FormControl>
-                  <p className="text-xs text-muted-foreground">{dict.contacts.termDaysHelp}</p>
-                  <FormMessage />
-                </FormItem>
+            </Field>
+            <Field control={control} name="province" label={t.province}>
+              {(field) => (
+                <Input placeholder={t.provincePlaceholder} {...field} value={field.value ?? ""} />
               )}
-            />
-            <FormField
-              control={form.control}
-              name="salesmanId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dict.contacts.salesman}</FormLabel>
-                  <Select
-                    items={salesmanItems}
-                    value={field.value ? field.value : NONE}
-                    onValueChange={(value) => field.onChange(value === NONE ? "" : value)}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder={dict.contacts.noSalesman} />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value={NONE}>{dict.contacts.noSalesman}</SelectItem>
-                      {salesmen.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="cashOnly"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dict.contacts.paymentTerms}</FormLabel>
-                  <Select
-                    items={{ credit: dict.contacts.allowCredit, cash: dict.contacts.cashOnly }}
-                    value={field.value ? "cash" : "credit"}
-                    onValueChange={(value) => field.onChange(value === "cash")}
-                  >
-                    <FormControl>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      <SelectItem value="credit">{dict.contacts.allowCredit}</SelectItem>
-                      <SelectItem value="cash">{dict.contacts.cashOnly}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            </Field>
           </div>
-        </div>
-        {!customerId && (
-          <FormField
-            control={form.control}
-            name="openingBalance"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.contacts.openingReceivable}</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="1"
-                    value={field.value ?? 0}
-                    onChange={(e) => field.onChange(e.target.valueAsNumber || 0)}
-                  />
-                </FormControl>
-                <p className="text-xs text-muted-foreground">{dict.contacts.openingBalanceHelp}</p>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        )}
-        <FormField
-          control={form.control}
-          name="isActive"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>{dict.common.status}</FormLabel>
-              <Select
-                items={{ active: dict.common.active, inactive: dict.common.inactive }}
-                value={field.value ? "active" : "inactive"}
-                onValueChange={(value) => field.onChange(value === "active")}
-              >
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={dict.accounts.selectStatus} />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="active">{dict.common.active}</SelectItem>
-                  <SelectItem value="inactive">{dict.common.inactive}</SelectItem>
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        </ContactFields>
+
+        <fieldset className="space-y-4 rounded-md border p-4">
+          <legend className="px-1 text-sm font-medium">{t.creditControl}</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field control={control} name="cashOnly" label={t.paymentTerms}>
+              {(field) => (
+                <OptionSelect
+                  ref={field.ref}
+                  options={[
+                    { id: "credit", label: t.allowCredit },
+                    { id: "cash", label: t.cashOnly },
+                  ]}
+                  value={field.value ? "cash" : "credit"}
+                  onValueChange={(id) => field.onChange(id === "cash")}
+                />
+              )}
+            </Field>
+            <Field control={control} name="termDays" label={t.termDays} help={t.termDaysHelp}>
+              {(field) => (
+                <NumberInput
+                  ref={field.ref}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                />
+              )}
+            </Field>
+            <Field
+              control={control}
+              name="creditLimit"
+              label={t.creditLimit}
+              help={t.creditLimitHelp}
+            >
+              {(field) => (
+                <CurrencyInput
+                  ref={field.ref}
+                  value={field.value}
+                  onValueChange={(v) => field.onChange(v ?? 0)}
+                />
+              )}
+            </Field>
+            <Field control={control} name="salesmanId" label={t.salesman}>
+              {(field) => (
+                <OptionSelect
+                  ref={field.ref}
+                  options={[{ id: NOBODY, label: t.noSalesman }, ...salesmen]}
+                  value={field.value || NOBODY}
+                  onValueChange={(id) => field.onChange(id === NOBODY ? "" : id)}
+                />
+              )}
+            </Field>
+          </div>
+        </fieldset>
+
+        <ContactStatusFields balanceLabel={t.openingReceivable} />
         <div className="flex gap-2">
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? dict.common.saving : customerId ? dict.common.saveChanges : dict.contacts.createCustomer}
+          <Button type="submit" disabled={busy}>
+            {busy ? dict.common.saving : customerId ? dict.common.saveChanges : t.createCustomer}
           </Button>
-          <Button type="button" variant="outline" onClick={() => router.push("/customers")}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => go(customerId ? `/customers/${customerId}` : "/customers")}
+          >
             {dict.common.cancel}
           </Button>
         </div>

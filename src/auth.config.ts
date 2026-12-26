@@ -1,4 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
+import type { Role } from "@/generated/prisma";
+import { prisma } from "@/lib/prisma";
 
 export const authConfig = {
   trustHost: true,
@@ -8,18 +10,26 @@ export const authConfig = {
   pages: { signIn: "/login" },
   providers: [],
   callbacks: {
-    jwt({ token, user }) {
-      if (user) {
-        token.id = user.id;
-        token.role = (user as { role: string }).role;
-      }
+    // Runs on every request, so that switching a login off or giving it another
+    // role counts right away, not when the session happens to end.
+    async jwt({ token, user }) {
+      if (user) token.id = user.id;
+      const current = await prisma.user
+        .findUnique({
+          where: { id: token.id as string },
+          select: { name: true, role: true, isActive: true },
+        })
+        // While the database is away nothing works, but nobody needs to sign in again.
+        .catch(() => undefined);
+      if (current === undefined) return token;
+      if (!current?.isActive) return null; // signed out
+      token.name = current.name;
+      token.role = current.role;
       return token;
     },
     session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.id as string;
-        session.user.role = token.role as "ADMIN" | "BOOKKEEPER" | "WAREHOUSE" | "SALESMAN";
-      }
+      session.user.id = token.id as string;
+      session.user.role = token.role as Role;
       return session;
     },
   },

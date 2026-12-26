@@ -1,249 +1,202 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import { createLoanAction } from "@/server/actions/loans.actions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { CurrencyInput } from "@/components/ui/currency-input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  CountField,
+  DateField,
+  MoneyField,
+  NoteField,
+  PercentField,
+  SelectField,
+  TextField,
+} from "@/components/ui/fields";
+import { Form } from "@/components/ui/form";
+import type { Option } from "@/components/ui/option-select";
+import { useAction } from "@/components/use-action";
+import { addMonths } from "@/lib/loan-schedule";
+import { businessToday } from "@/lib/report-dates";
+import { loanSchema, type LoanFormInput } from "@/lib/validation/loan";
+import { createLoanAction } from "@/server/actions/loans.actions";
 
-type Acct = { id: string; code: string; name: string };
+const LIST = "/liabilities/loans";
+
+const choices = <K extends string>(labels: Record<K, string>) =>
+  Object.entries<string>(labels).map(([id, label]) => ({ id, label }));
 
 export function LoanForm({
-  liabilityAccounts,
+  loanAccounts,
   cashBankAccounts,
   expenseAccounts,
-  defaultLoanAccountId,
-  defaultInterestAccountId,
+  loanAccountId,
+  interestAccountId,
 }: {
-  liabilityAccounts: Acct[];
-  cashBankAccounts: Acct[];
-  expenseAccounts: Acct[];
-  defaultLoanAccountId?: string;
-  defaultInterestAccountId?: string;
+  loanAccounts: Option[];
+  cashBankAccounts: Option[];
+  expenseAccounts: Option[];
+  /** The usual ones, already chosen. */
+  loanAccountId: string;
+  interestAccountId: string;
 }) {
   const { dict } = useI18n();
   const t = dict.loans;
-  const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
+  const { run, go, busy } = useAction();
+  const form = useForm<LoanFormInput>({
+    resolver: zodResolver(loanSchema),
+    defaultValues: {
+      reference: "",
+      lenderName: "",
+      lenderType: "BANK",
+      principal: 0,
+      rateType: "FIXED",
+      interestMethod: "ANUITAS",
+      frequency: "MONTHLY",
+      termMonths: 12,
+      startDate: businessToday(),
+      loanAccountId,
+      disbursementAccountId: "",
+      interestAccountId,
+      notes: "",
+    },
+  });
+  const { control, setValue } = form;
+  const [startDate, frequency, termMonths] = useWatch({
+    control,
+    name: ["startDate", "frequency", "termMonths"],
+  });
 
-  const [lenderName, setLenderName] = useState("");
-  const [lenderType, setLenderType] = useState("BANK");
-  const [reference, setReference] = useState("");
-  const [principal, setPrincipal] = useState<number | undefined>(undefined);
-  const [ratePercent, setRatePercent] = useState("");
-  const [rateType, setRateType] = useState("FIXED");
-  const [interestMethod, setInterestMethod] = useState("ANUITAS");
-  const [frequency, setFrequency] = useState("MONTHLY");
-  const [termMonths, setTermMonths] = useState("12");
-  const [startDate, setStartDate] = useState(today);
-  const [firstDueDate, setFirstDueDate] = useState(today);
-  const [loanAccountId, setLoanAccountId] = useState(defaultLoanAccountId ?? "");
-  const [disbursementAccountId, setDisbursementAccountId] = useState("");
-  const [interestAccountId, setInterestAccountId] = useState(defaultInterestAccountId ?? "");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
+  // The first due date follows the other fields until someone changes it.
+  const changed = !!form.formState.dirtyFields.firstDueDate;
+  const months = frequency === "BULLET" ? termMonths : frequency === "QUARTERLY" ? 3 : 1;
+  useEffect(() => {
+    if (!changed && startDate && months) setValue("firstDueDate", addMonths(startDate, months));
+  }, [changed, startDate, months, setValue]);
 
-  const acctLabel = (a: Acct) => `${a.code} · ${a.name}`;
-
-  // base-ui Select resolves the trigger label from this value->label map.
-  const lenderTypeItems: Record<string, string> = {
-    BANK: t.lenderBank, LEASING: t.lenderLeasing, SHAREHOLDER: t.lenderShareholder, AFFILIATE: t.lenderAffiliate, OTHER: t.lenderOther,
-  };
-  const rateTypeItems: Record<string, string> = { FIXED: t.rateFixed, FLOATING: t.rateFloating };
-  const methodItems: Record<string, string> = { ANUITAS: t.methodAnuitas, EFEKTIF: t.methodEfektif, FLAT: t.methodFlat };
-  const frequencyItems: Record<string, string> = { MONTHLY: t.freqMonthly, QUARTERLY: t.freqQuarterly, BULLET: t.freqBullet };
-  const liabilityItems = Object.fromEntries(liabilityAccounts.map((a) => [a.id, acctLabel(a)]));
-  const cashBankItems = Object.fromEntries(cashBankAccounts.map((a) => [a.id, acctLabel(a)]));
-  const expenseItems = Object.fromEntries(expenseAccounts.map((a) => [a.id, acctLabel(a)]));
-
-  async function submit() {
-    setSaving(true);
-    try {
-      const res = await createLoanAction({
-        reference: reference.trim() || undefined,
-        lenderName: lenderName.trim(),
-        lenderType: lenderType as "BANK",
-        principal: principal ?? 0,
-        annualInterestRate: (parseFloat(ratePercent) || 0) / 100,
-        rateType: rateType as "FIXED",
-        interestMethod: interestMethod as "ANUITAS",
-        frequency: frequency as "MONTHLY",
-        termMonths: parseInt(termMonths, 10) || 0,
-        startDate: new Date(startDate),
-        firstDueDate: new Date(firstDueDate),
-        loanAccountId,
-        disbursementAccountId,
-        interestAccountId,
-        notes: notes.trim() || undefined,
-      });
-      toast.success(t.created);
-      router.push(`/liabilities/loans/${res.loanId}`);
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error");
-      setSaving(false);
-    }
-  }
+  const onSubmit = (values: LoanFormInput) =>
+    run(
+      () => createLoanAction(values),
+      ({ loanId }) => {
+        toast.success(t.created);
+        go(`${LIST}/${loanId}`);
+      }
+    );
 
   return (
-    <div className="space-y-5">
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t.detailsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>{t.lenderName}</Label>
-            <Input value={lenderName} onChange={(e) => setLenderName(e.target.value)} placeholder={t.lenderNamePlaceholder} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.lenderType}</Label>
-            <Select items={lenderTypeItems} value={lenderType} onValueChange={(v) => setLenderType(v ?? "BANK")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="BANK">{t.lenderBank}</SelectItem>
-                <SelectItem value="LEASING">{t.lenderLeasing}</SelectItem>
-                <SelectItem value="SHAREHOLDER">{t.lenderShareholder}</SelectItem>
-                <SelectItem value="AFFILIATE">{t.lenderAffiliate}</SelectItem>
-                <SelectItem value="OTHER">{t.lenderOther}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>{t.reference}</Label>
-            <Input value={reference} onChange={(e) => setReference(e.target.value)} />
-          </div>
-        </CardContent>
-      </Card>
+    <Form {...form}>
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t.detailsTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              control={control}
+              name="lenderName"
+              label={t.lenderName}
+              placeholder={t.lenderNamePlaceholder}
+            />
+            <SelectField
+              control={control}
+              name="lenderType"
+              label={t.lenderType}
+              options={choices(dict.lenderTypes)}
+            />
+            <TextField
+              control={control}
+              name="reference"
+              label={t.reference}
+              placeholder={dict.common.optional}
+              className="sm:col-span-2"
+            />
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t.termsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>{t.principal}</Label>
-            <CurrencyInput value={principal} onValueChange={setPrincipal} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.annualRate}</Label>
-            <Input type="number" step="0.01" value={ratePercent} onChange={(e) => setRatePercent(e.target.value)} className="text-right tabular-nums" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.rateType}</Label>
-            <Select items={rateTypeItems} value={rateType} onValueChange={(v) => setRateType(v ?? "FIXED")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="FIXED">{t.rateFixed}</SelectItem>
-                <SelectItem value="FLOATING">{t.rateFloating}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.interestMethod}</Label>
-            <Select items={methodItems} value={interestMethod} onValueChange={(v) => setInterestMethod(v ?? "ANUITAS")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
-                <SelectItem value="ANUITAS">{t.methodAnuitas}</SelectItem>
-                <SelectItem value="EFEKTIF">{t.methodEfektif}</SelectItem>
-                <SelectItem value="FLAT">{t.methodFlat}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.frequency}</Label>
-            <Select items={frequencyItems} value={frequency} onValueChange={(v) => setFrequency(v ?? "MONTHLY")}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
-                <SelectItem value="MONTHLY">{t.freqMonthly}</SelectItem>
-                <SelectItem value="QUARTERLY">{t.freqQuarterly}</SelectItem>
-                <SelectItem value="BULLET">{t.freqBullet}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.termMonths}</Label>
-            <Input type="number" min="1" value={termMonths} onChange={(e) => setTermMonths(e.target.value)} className="text-right tabular-nums" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.startDate}</Label>
-            <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.firstDueDate}</Label>
-            <Input type="date" value={firstDueDate} onChange={(e) => setFirstDueDate(e.target.value)} />
-          </div>
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t.termsTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <MoneyField control={control} name="principal" label={t.principal} />
+            <PercentField control={control} name="annualInterestRate" label={t.annualRate} />
+            <SelectField
+              control={control}
+              name="rateType"
+              label={t.rateType}
+              options={choices(dict.rateTypes)}
+            />
+            <SelectField
+              control={control}
+              name="interestMethod"
+              label={t.interestMethod}
+              options={choices(dict.loanMethods)}
+            />
+            <SelectField
+              control={control}
+              name="frequency"
+              label={t.frequency}
+              options={choices(dict.loanFrequencies)}
+            />
+            <CountField control={control} name="termMonths" label={t.termMonths} />
+            <DateField control={control} name="startDate" label={t.startDate} />
+            <DateField
+              control={control}
+              name="firstDueDate"
+              label={frequency === "BULLET" ? t.maturityDate : t.firstDueDate}
+              help={t.firstDueDateHelp}
+            />
+          </CardContent>
+        </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t.accountsTitle}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label>{t.loanAccount}</Label>
-            <Select items={liabilityItems} value={loanAccountId} onValueChange={(v) => setLoanAccountId(v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
-                {liabilityAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">{t.loanAccountHint}</p>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t.disbursementAccount}</Label>
-            <Select items={cashBankItems} value={disbursementAccountId} onValueChange={(v) => setDisbursementAccountId(v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
-                {cashBankAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">{t.disbursementAccountHint}</p>
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>{t.interestAccount}</Label>
-            <Select items={expenseItems} value={interestAccountId} onValueChange={(v) => setInterestAccountId(v ?? "")}>
-              <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-              <SelectContent alignItemWithTrigger={false} className="w-auto min-w-(--anchor-width) max-w-[22rem]">
-                {expenseAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{acctLabel(a)}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">{t.interestAccountHint}</p>
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label>{t.notes}</Label>
-            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
-          </div>
-        </CardContent>
-      </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t.accountsTitle}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <SelectField
+              control={control}
+              name="disbursementAccountId"
+              label={t.disbursementAccount}
+              help={t.disbursementAccountHint}
+              options={cashBankAccounts}
+            />
+            <SelectField
+              control={control}
+              name="loanAccountId"
+              label={t.loanAccount}
+              help={t.loanAccountHint}
+              options={loanAccounts}
+            />
+            <SelectField
+              control={control}
+              name="interestAccountId"
+              label={t.interestAccount}
+              help={t.interestAccountHint}
+              options={expenseAccounts}
+              className="sm:col-span-2"
+            />
+            <NoteField
+              control={control}
+              name="notes"
+              label={t.notes}
+              className="sm:col-span-2"
+            />
+          </CardContent>
+        </Card>
 
-      <div className="flex justify-end">
-        <Button
-          onClick={submit}
-          disabled={saving || !lenderName.trim() || !principal || !loanAccountId || !disbursementAccountId || !interestAccountId}
-        >
-          {saving ? dict.common.saving : t.create}
-        </Button>
-      </div>
-    </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => go(LIST)}>
+            {dict.common.cancel}
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? dict.common.saving : t.create}
+          </Button>
+        </div>
+      </form>
+    </Form>
   );
 }

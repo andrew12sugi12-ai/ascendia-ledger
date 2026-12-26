@@ -1,14 +1,14 @@
-import { listProducts } from "@/server/services/products.service";
+import { InventoryReport } from "@/components/reports/inventory-report";
 import { getDict } from "@/lib/i18n/server";
 import { isBicycleItem } from "@/lib/inventory-scope";
-import { InventoryReport } from "@/components/reports/inventory-report";
+import { listProducts } from "@/server/services/products.service";
 
 export default async function BicycleInventoryReportPage() {
-  const dict = await getDict();
-  const products = await listProducts();
-  const bicycle = products.filter(isBicycleItem);
-
+  const [dict, products] = await Promise.all([getDict(), listProducts()]);
   return (
-    <InventoryReport title={dict.reports.inventoryBicycleTitle} products={bicycle} dict={dict} />
+    <InventoryReport
+      title={dict.reports.inventoryBicycleTitle}
+      products={products.filter(isBicycleItem)}
+    />
   );
 }

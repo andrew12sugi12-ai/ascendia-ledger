@@ -1,14 +1,8 @@
 import type { DefaultSession } from "next-auth";
+import type { Role } from "@/generated/prisma";
 
 declare module "next-auth" {
   interface Session {
-    user: {
-      id: string;
-      role: "ADMIN" | "BOOKKEEPER" | "WAREHOUSE" | "SALESMAN";
-    } & DefaultSession["user"];
-  }
-
-  interface User {
-    role: "ADMIN" | "BOOKKEEPER" | "WAREHOUSE" | "SALESMAN";
+    user: { id: string; role: Role } & DefaultSession["user"];
   }
 }

@@ -1,10 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
-import { getSalesmanForUser } from "@/server/services/salesmen.service";
-import { listSalesmanTokoAr } from "@/server/services/balances.service";
-import { formatIDR } from "@/lib/currency";
 import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
@@ -15,25 +11,28 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { getDict } from "@/lib/i18n/server";
+import { cn } from "@/lib/utils";
+import { listCustomerArSummary } from "@/server/services/balances.service";
+import { getSalesmanForUser } from "@/server/services/salesmen.service";
 
 export default async function SalesmanCustomersPage() {
-  const session = await auth();
-  const user = session?.user;
+  const user = (await auth())?.user;
   if (!user) redirect("/login");
 
   const dict = await getDict();
   const t = dict.myToko;
-
-  // A salesman's record is provisioned the first time they add a toko, so before
-  // that there's simply nothing to list yet — show the empty state + add button.
+  // A salesman's record is made the first time they add a toko, so before that
+  // there is nothing to list yet.
   const salesman = await getSalesmanForUser(user.id);
-  const rows = salesman ? await listSalesmanTokoAr(salesman.id) : [];
-  const totalReceivable = rows.reduce((s, r) => s + r.receivable, 0);
-  const totalPastDue = rows.reduce((s, r) => s + r.pastDue, 0);
+  const rows = salesman ? await listCustomerArSummary({ salesmanId: salesman.id }) : [];
+  const total = (key: "receivable" | "pastDue") => rows.reduce((sum, r) => sum + r[key], 0);
+  const money = (amount: number) => (amount > 0 ? formatIDR(amount) : "—");
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
           <p className="text-sm text-muted-foreground">{t.subtitle}</p>
@@ -46,55 +45,52 @@ export default async function SalesmanCustomersPage() {
           {t.noToko}
         </p>
       ) : (
-        <div className="rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{dict.common.name}</TableHead>
-                <TableHead className="text-right">{t.outstanding}</TableHead>
-                <TableHead className="text-right">{t.pastDue}</TableHead>
-                <TableHead className="text-right">{dict.common.actions}</TableHead>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{dict.common.name}</TableHead>
+              <TableHead className="text-right">{t.outstanding}</TableHead>
+              <TableHead className="text-right">{t.pastDue}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="whitespace-normal">
+                  <Link
+                    href={`/salesman/customers/${r.id}`}
+                    className="font-medium underline-offset-2 hover:underline"
+                  >
+                    {r.name}
+                  </Link>
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    r.receivable <= 0 && "text-muted-foreground"
+                  )}
+                >
+                  {money(r.receivable)}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    r.pastDue > 0 ? "text-destructive" : "text-muted-foreground"
+                  )}
+                >
+                  {money(r.pastDue)}
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell>
-                    <Link
-                      href={`/salesman/customers/${r.id}`}
-                      className="font-medium underline-offset-2 hover:underline"
-                    >
-                      {r.name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {r.receivable > 0 ? formatIDR(r.receivable) : <span className="text-muted-foreground">—</span>}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {r.pastDue > 0 ? (
-                      <span className="text-red-600 dark:text-red-400">{formatIDR(r.pastDue)}</span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <LinkButton href={`/salesman/customers/${r.id}`} variant="ghost" size="sm">
-                      {t.viewCard}
-                    </LinkButton>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell>{dict.common.total}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalReceivable)}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalPastDue)}</TableCell>
-                <TableCell />
-              </TableRow>
-            </TableFooter>
-          </Table>
-        </div>
+            ))}
+          </TableBody>
+          <TableFooter>
+            <TableRow className="[&_td]:tabular-nums">
+              <TableCell>{dict.common.total}</TableCell>
+              <TableCell className="text-right">{formatIDR(total("receivable"))}</TableCell>
+              <TableCell className="text-right">{formatIDR(total("pastDue"))}</TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
       )}
     </div>
   );

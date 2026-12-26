@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Menu, X } from "lucide-react";
@@ -9,25 +9,24 @@ import { BrandLogo } from "@/components/layout/brand-logo";
 import { NavSections } from "@/components/layout/sidebar";
 import { useNavSections } from "@/components/layout/nav-config";
 import { useI18n } from "@/components/i18n-provider";
+import type { Role } from "@/generated/prisma";
 
 /**
  * Hamburger + slide-over drawer shown only on small screens (md:hidden). Reuses
  * the same role-aware nav as the desktop sidebar so every role can navigate on a
  * phone. The drawer closes when a link is tapped or the route otherwise changes.
  */
-export function MobileNav({ isAdmin, role }: { isAdmin: boolean; role: string }) {
+export function MobileNav({ role }: { role: Role | undefined }) {
   const pathname = usePathname();
-  const sections = useNavSections({ isAdmin, role });
+  const sections = useNavSections(role);
   const { dict } = useI18n();
-  const [open, setOpen] = useState(false);
-
-  // Close the drawer whenever the route changes (covers back/forward too).
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  // The page the drawer was opened on: any other page closes it, back and
+  // forward included.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const setOpen = (open: boolean) => setOpenOn(open ? pathname : null);
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+    <DialogPrimitive.Root open={openOn === pathname} onOpenChange={setOpen}>
       <DialogPrimitive.Trigger
         render={
           <Button variant="ghost" size="icon-sm" aria-label={dict.common.menu} />

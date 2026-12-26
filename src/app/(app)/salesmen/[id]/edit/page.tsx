@@ -10,8 +10,9 @@ export default async function EditSalesmanPage({
 }) {
   const dict = await getDict();
   const { id } = await params;
-  const [salesman, users] = await Promise.all([getSalesman(id), listSalesmanLoginUsers()]);
+  const salesman = await getSalesman(id);
   if (!salesman) notFound();
+  const users = await listSalesmanLoginUsers(salesman.userId);
 
   return (
     <div className="space-y-6">

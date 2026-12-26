@@ -73,7 +73,7 @@ export default async function KwitansiPage({
 
   return (
     <div className="space-y-5 text-sm">
-      <div className="flex justify-end gap-2 print:hidden">
+      <div className="flex flex-wrap justify-end gap-2 print:hidden">
         <LinkButton href={`/payments/${id}/kwitansi/form`} variant="outline">
           {r.formVersion}
         </LinkButton>

@@ -1,169 +1,169 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import {
-  getCustomerDocuments,
-  getConversation,
-  type CustomerDoc,
-  type ConversationMessage,
-} from "@/server/services/communication.service";
+import { docPdfUrl } from "@/lib/doc-token";
+import { waPhone } from "@/lib/phone";
 import {
   isWhatsAppConfigured,
-  sendWhatsAppText,
   sendWhatsAppTemplate,
+  sendWhatsAppText,
   templateNameForKind,
   whatsAppProvider,
+  type WhatsAppSendResult,
 } from "@/lib/whatsapp";
-import { waPhone } from "@/lib/phone";
-import { docPdfUrl } from "@/lib/doc-token";
+import { mutate, requireAccounting, requireAdmin, requireRole, run } from "@/server/action";
+import { UserError } from "@/server/errors";
+import {
+  getConversation,
+  getCustomerDocuments,
+  getSaleDocument,
+} from "@/server/services/communication.service";
+import { getSalesmanForUser } from "@/server/services/salesmen.service";
 
-// Salesmen may VIEW the conversation and documents, but not send — sending is
-// restricted to accounting roles.
-const ROLES = ["ADMIN", "BOOKKEEPER", "SALESMAN"];
-const SEND_ROLES = ["ADMIN", "BOOKKEEPER"];
-
-async function requireRole(roles: string[]) {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user || !role || !roles.includes(role)) {
-    throw new Error("Not authorized");
-  }
-  return session.user;
+// Salesmen may read the conversation with their own toko, but not send: that is
+// for accounting. They see no other toko, the same as on My Toko.
+async function requireReader(customerId: string) {
+  const user = await requireRole("ADMIN", "BOOKKEEPER", "SALESMAN");
+  if (user.role !== "SALESMAN") return;
+  const me = await getSalesmanForUser(user.id);
+  const own = me && (await prisma.customer.count({ where: { id: customerId, salesmanId: me.id } }));
+  if (!own) throw new UserError("This is not one of your toko.", "Ini bukan toko Anda.");
 }
 
-export async function getCustomerDocumentsAction(
-  customerId: string
-): Promise<{ ok: true; docs: CustomerDoc[] } | { ok: false; message: string }> {
-  try {
-    await requireRole(ROLES);
-    const docs = await getCustomerDocuments(customerId);
-    return { ok: true, docs };
-  } catch {
-    return { ok: false, message: "Could not load documents." };
-  }
+export async function getCustomerDocumentsAction(customerId: string) {
+  return run(async () => {
+    await requireReader(customerId);
+    return getCustomerDocuments(customerId);
+  });
 }
 
-export async function getConversationAction(
-  customerId: string
-): Promise<{ ok: true; messages: ConversationMessage[] } | { ok: false; message: string }> {
-  try {
-    await requireRole(ROLES);
-    const messages = await getConversation(customerId);
-    return { ok: true, messages };
-  } catch {
-    return { ok: false, message: "Could not load conversation." };
-  }
+export async function getConversationAction(customerId: string) {
+  return run(async () => {
+    await requireReader(customerId);
+    return getConversation(customerId);
+  });
 }
 
-// Send via the Cloud API and log the message to the conversation. Returns
-// not_configured until the env vars are set (UI then falls back to manual).
 const plainIDR = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 const idDate = (d: Date) =>
   d.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
 const safeCode = (s: string) => s.replace(/[^\w.-]+/g, "-");
 
+type Message = { params: string[]; document?: { link: string; filename: string } };
+
+/**
+ * The template variables and PDF for a message (see docs/whatsapp-templates.md).
+ * Each template carries its document via a signed, expiring link, so in Meta it
+ * must be created with a DOCUMENT header.
+ */
+async function templateMessage(
+  kind: string,
+  text: string,
+  customerId: string,
+  saleId?: string
+): Promise<Message> {
+  const attach = (link: string | null, filename: string) =>
+    link ? { link, filename } : undefined;
+  if (kind === "reminder") {
+    // pengingat_pembayaran: {{1}} = the composed text.
+    const link = docPdfUrl("statement", customerId);
+    return { params: [text], document: attach(link, "Surat-Tagihan.pdf") };
+  }
+  const sale = saleId ? await getSaleDocument(saleId) : null;
+  if (!sale || sale.customer.id !== customerId) return { params: [text] };
+  const { name } = sale.customer;
+  if (kind === "invoice") {
+    // pemberitahuan_invoice: name, invoice no, amount (no "Rp"), due date.
+    const due = sale.dueDate ? idDate(sale.dueDate) : "-";
+    return {
+      params: [name, sale.invoiceNo, plainIDR.format(sale.amount), due],
+      document: attach(
+        docPdfUrl("invoice", sale.saleId),
+        `Faktur-${safeCode(sale.invoiceNo)}.pdf`
+      ),
+    };
+  }
+  if (kind === "suratJalan" && sale.delivery) {
+    // pemberitahuan_pengiriman: name, surat jalan no, its date.
+    const { id, number, date } = sale.delivery;
+    return {
+      params: [name, number, idDate(date)],
+      document: attach(docPdfUrl("suratjalan", id), `SuratJalan-${safeCode(number)}.pdf`),
+    };
+  }
+  return { params: [text] };
+}
+
+/** Show why a message was not sent. The provider's own words are for the log. */
+function assertSent(result: WhatsAppSendResult) {
+  if (result.ok) return;
+  if (result.reason === "not_configured") {
+    throw new UserError(
+      "WhatsApp is not connected yet, so send it by hand for now.",
+      "WhatsApp belum terhubung, jadi kirim manual dulu."
+    );
+  }
+  if (result.reason === "no_phone") {
+    throw new UserError(
+      "This customer has no valid phone number.",
+      "Pelanggan ini belum punya nomor telepon yang benar."
+    );
+  }
+  throw new UserError(
+    "WhatsApp could not send this message. Try again later.",
+    "WhatsApp gagal mengirim pesan ini. Coba lagi nanti."
+  );
+}
+
 export async function sendWhatsAppMessageAction(input: {
   customerId: string;
   message: string;
-  kind?: string;
+  kind: "reminder" | "invoice" | "suratJalan" | "free";
   docId?: string;
-}): Promise<
-  | { ok: true; messageId: string | null }
-  | { ok: false; reason: "not_configured" | "no_phone" | "api_error" | "not_authorized"; message?: string }
-> {
-  let user;
-  try {
-    user = await requireRole(SEND_ROLES);
-  } catch {
-    return { ok: false, reason: "not_authorized" };
-  }
+}) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const text = input.message.trim();
+    if (!text) throw new UserError("Write a message first.", "Tulis pesannya dulu.");
 
-  const body = input.message?.trim();
-  if (!body) return { ok: false, reason: "api_error", message: "Empty message" };
-  if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
+    const customer = await prisma.customer.findUnique({
+      where: { id: input.customerId },
+      select: { phone: true },
+    });
+    const to = waPhone(customer?.phone);
+    if (!to) return assertSent({ ok: false, reason: "no_phone" });
+    if (!isWhatsAppConfigured()) return assertSent({ ok: false, reason: "not_configured" });
 
-  const customer = await prisma.customer.findUnique({
-    where: { id: input.customerId },
-    select: { phone: true },
-  });
-  const to = waPhone(customer?.phone);
-  if (!to) return { ok: false, reason: "no_phone" };
+    const templateName = templateNameForKind(input.kind);
+    let result: WhatsAppSendResult;
+    if (templateName) {
+      const { params, document } = await templateMessage(
+        input.kind,
+        text,
+        input.customerId,
+        input.docId
+      );
+      result = await sendWhatsAppTemplate(to, templateName, params, "id", undefined, document);
+    } else {
+      result = await sendWhatsAppText(to, text);
+    }
 
-  const kind = input.kind ?? "free";
-  const templateName = templateNameForKind(kind);
-
-  // Build the template's positional variables and the attached PDF to match the
-  // approved Meta templates (see docs/whatsapp-templates.md). Each template
-  // carries its document via a signed, expiring link, so it must be created
-  // with a DOCUMENT header. `params` defaults to the composed text as a single
-  // {{1}} (reminder wrapper); `body` is also the free-text fallback when no
-  // template is configured (in-window sends).
-  let params: string[] = [body];
-  let headerDoc: { link: string; filename: string } | undefined;
-
-  if (kind === "reminder") {
-    // pengingat_pembayaran: {{1}} = composed pay-now text + attached Surat Tagihan.
-    const link = docPdfUrl("statement", input.customerId);
-    if (link) headerDoc = { link, filename: "Surat-Tagihan.pdf" };
-  } else if ((kind === "invoice" || kind === "suratJalan") && input.docId) {
-    const sale = await prisma.sale.findUnique({
-      where: { id: input.docId },
-      select: {
-        reference: true,
-        date: true,
-        dueDate: true,
-        totalAmount: true,
-        ppnAmount: true,
-        customer: { select: { name: true } },
-        deliveryNotes: { select: { id: true, number: true }, orderBy: { date: "desc" }, take: 1 },
+    // Log it either way, so that the thread is a complete record.
+    await prisma.whatsappMessage.create({
+      data: {
+        customerId: input.customerId,
+        direction: "OUTBOUND",
+        status: result.ok ? "SENT" : "FAILED",
+        body: text,
+        kind: input.kind,
+        templateName,
+        waMessageId: result.ok ? result.messageId : null,
+        error: result.ok ? null : (result.message ?? result.reason),
+        createdById: user.id,
       },
     });
-    if (sale) {
-      const name = sale.customer.name;
-      const invoiceNo = sale.reference || input.docId.slice(0, 8).toUpperCase();
-      if (kind === "invoice") {
-        // pemberitahuan_invoice: {{1}} name, {{2}} invoice no, {{3}} amount (no "Rp"), {{4}} due date.
-        const amount = plainIDR.format(Number(sale.totalAmount) + Number(sale.ppnAmount));
-        const due = sale.dueDate ? idDate(sale.dueDate) : "-";
-        params = [name, invoiceNo, amount, due];
-        const link = docPdfUrl("invoice", input.docId);
-        if (link) headerDoc = { link, filename: `Faktur-${safeCode(invoiceNo)}.pdf` };
-      } else {
-        // pemberitahuan_pengiriman: {{1}} name, {{2}} surat jalan no, {{3}} date.
-        const delivery = sale.deliveryNotes[0];
-        const sjNo = delivery?.number ?? invoiceNo;
-        params = [name, sjNo, idDate(sale.date)];
-        if (delivery) {
-          const link = docPdfUrl("suratjalan", delivery.id);
-          if (link) headerDoc = { link, filename: `SuratJalan-${safeCode(sjNo)}.pdf` };
-        }
-      }
-    }
-  }
-
-  const result = templateName
-    ? await sendWhatsAppTemplate(to, templateName, params, "id", undefined, headerDoc)
-    : await sendWhatsAppText(to, body);
-
-  // Log the outbound message either way (sent or failed) so the thread is a
-  // complete record.
-  await prisma.whatsappMessage.create({
-    data: {
-      customerId: input.customerId,
-      direction: "OUTBOUND",
-      status: result.ok ? "SENT" : "FAILED",
-      body,
-      kind,
-      templateName: templateName ?? undefined,
-      waMessageId: result.ok ? result.messageId ?? undefined : undefined,
-      error: result.ok ? undefined : result.message ?? result.reason,
-      createdById: user.id,
-    },
+    assertSent(result);
   });
-
-  if (result.ok) return { ok: true, messageId: result.messageId };
-  return result;
 }
 
 // Admin-only connectivity check. Confirms the active provider's credentials
@@ -174,34 +174,23 @@ export async function sendWhatsAppMessageAction(input: {
 //   once the recipient has joined; on either, free-form text works inside the
 //   24h customer-service window (no approved template required).
 // - Meta: sends the always-approved `hello_world` template (no variables).
-export async function sendWhatsAppTestAction(
-  toPhone: string,
-  phoneNumberIdOverride?: string
-): Promise<
-  | { ok: true; messageId: string | null }
-  | { ok: false; reason: "not_configured" | "no_phone" | "api_error" | "not_authorized"; message?: string }
-> {
-  try {
-    await requireRole(["ADMIN"]);
-  } catch {
-    return { ok: false, reason: "not_authorized" };
-  }
-
-  const to = waPhone(toPhone);
-  if (!to) return { ok: false, reason: "no_phone" };
-
-  if (whatsAppProvider() === "twilio" || whatsAppProvider() === "gupshup") {
-    if (!isWhatsAppConfigured()) return { ok: false, reason: "not_configured" };
-    return await sendWhatsAppText(
-      to,
-      "✅ Tes koneksi WhatsApp dari Ascendia ERP berhasil."
-    );
-  }
-
-  const override = phoneNumberIdOverride?.trim() || undefined;
-  // Meta needs a token always; the number may come from the override or env var.
-  if (!process.env.WHATSAPP_TOKEN || !(override || process.env.WHATSAPP_PHONE_NUMBER_ID)) {
-    return { ok: false, reason: "not_configured" };
-  }
-  return await sendWhatsAppTemplate(to, "hello_world", [], "en_US", override);
+export async function sendWhatsAppTestAction(toPhone: string, phoneNumberIdOverride?: string) {
+  return run(async () => {
+    await requireAdmin();
+    const to = waPhone(toPhone);
+    const result =
+      whatsAppProvider() === "meta"
+        ? await sendWhatsAppTemplate(
+            to,
+            "hello_world",
+            [],
+            "en_US",
+            phoneNumberIdOverride?.trim() || undefined
+          )
+        : await sendWhatsAppText(to, "✅ Tes koneksi WhatsApp dari Ascendia ERP berhasil.");
+    if (!result.ok && result.reason === "api_error" && result.message) {
+      throw new UserError(result.message, result.message);
+    }
+    assertSent(result);
+  });
 }

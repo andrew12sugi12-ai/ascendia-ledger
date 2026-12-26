@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getDict } from "@/lib/i18n/server";
 import { getCustomerStatement } from "@/server/services/statement.service";
 import { formatIDR } from "@/lib/currency";
+import { isPastDue } from "@/lib/due";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { Letterhead } from "@/components/layout/letterhead";
 import { PrintButton } from "@/components/reports/print-button";
@@ -30,7 +31,6 @@ export default async function StatementPage({
   const { id } = await params;
   const st = await getCustomerStatement(id);
   if (!st) notFound();
-  const now = Date.now();
 
   return (
     <div className="space-y-6 text-sm">
@@ -72,7 +72,7 @@ export default async function StatementPage({
         </thead>
         <tbody>
           {st.items.map((it, i) => {
-            const overdue = !!it.dueDate && it.dueDate.getTime() < now;
+            const overdue = !!it.dueDate && isPastDue(it.dueDate);
             return (
               <tr key={i}>
                 <td className="font-mono">{it.no}</td>
@@ -92,14 +92,6 @@ export default async function StatementPage({
               </td>
             </tr>
           )}
-          {st.rebateCredits.map((rc, i) => (
-            <tr key={`rc-${i}`} className="text-muted-foreground">
-              <td colSpan={3} className="text-right">
-                {rc.label} (potongan)
-              </td>
-              <td className="text-right">−{formatIDR(rc.amount)}</td>
-            </tr>
-          ))}
           <tr>
             <td colSpan={3} className="text-right font-semibold">
               Total Tagihan
@@ -108,6 +100,8 @@ export default async function StatementPage({
           </tr>
         </tbody>
       </table>
+
+      {st.rebateNote && <p className="text-xs text-muted-foreground">{st.rebateNote}</p>}
 
       <div className="rounded-md border bg-muted/30 p-3">
         <span className="text-muted-foreground">{r.terbilang}: </span>

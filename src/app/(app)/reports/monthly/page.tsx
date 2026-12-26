@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
+import { monthName } from "@/lib/i18n/dates";
+import { getDict, getLocale } from "@/lib/i18n/server";
 import { TrendingUp, FileSpreadsheet, ArrowLeftRight, BarChart3, Receipt } from "lucide-react";
 import { reportYearMonth, isoFromLocalDate } from "@/lib/report-dates";
 import { ExcelButton } from "@/components/reports/excel-button";
@@ -14,14 +15,14 @@ export default async function MonthlyReportsPage() {
   const session = await auth();
   if (session?.user?.role === "BOOKKEEPER") redirect("/dashboard");
 
-  const dict = await getDict();
+  const [dict, locale] = await Promise.all([getDict(), getLocale()]);
   const { year, month } = reportYearMonth();
 
   const months = Array.from({ length: 12 }, (_, i) => {
     const first = new Date(year, month - i, 1);
     const last = new Date(year, month - i + 1, 0);
     return {
-      label: first.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+      label: monthName(first, locale),
       start: iso(first),
       end: iso(last),
     };
@@ -65,7 +66,7 @@ export default async function MonthlyReportsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {months.map((m) => (
           <div key={m.start} className="rounded-xl border bg-card p-4">
-            <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-base font-medium capitalize">{m.label}</h2>
               <ExcelButton
                 href={`/api/reports/export?type=combined&start=${m.start}&end=${m.end}`}

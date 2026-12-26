@@ -1,107 +1,61 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import {
-  createNoteSection,
-  renameNoteSection,
-  deleteNoteSection,
-  createNoteItem,
-  updateNoteItem,
-  deleteNoteItem,
-} from "@/server/services/notes.service";
+  noteItemSchema,
+  noteSectionSchema,
+  type NoteItemInput,
+  type NoteSectionInput,
+} from "@/lib/validation/note";
+import { mutate, requireAdmin } from "@/server/action";
 import { logAudit } from "@/server/services/audit.service";
+import * as notes from "@/server/services/notes.service";
 
-export type NoteResult = { ok: true; id?: string } | { ok: false; message: string };
+// The audit log names what changed, never the secret itself.
 
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") {
-    throw new Error("Admin access required");
-  }
-  return session.user;
-}
-
-function done(id?: string): NoteResult {
-  revalidatePath("/notes");
-  return { ok: true, id };
-}
-
-export async function createNoteSectionAction(title: string): Promise<NoteResult> {
-  try {
+export async function createNoteSectionAction(input: NoteSectionInput) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    if (!title.trim()) return { ok: false, message: "Section name is required" };
-    const section = await createNoteSection(title);
-    // Never log secret values — only structural changes.
+    const section = await notes.createNoteSection(noteSectionSchema.parse(input).title);
     await logAudit("NOTE_SECTION_CREATE", { id: section.id, title: section.title }, admin.id);
-    return done(section.id);
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not create section" };
-  }
+  });
 }
 
-export async function renameNoteSectionAction(id: string, title: string): Promise<NoteResult> {
-  try {
+export async function renameNoteSectionAction(id: string, input: NoteSectionInput) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    if (!title.trim()) return { ok: false, message: "Section name is required" };
-    await renameNoteSection(id, title);
-    await logAudit("NOTE_SECTION_RENAME", { id, title }, admin.id);
-    return done();
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not rename section" };
-  }
+    const section = await notes.renameNoteSection(id, noteSectionSchema.parse(input).title);
+    await logAudit("NOTE_SECTION_RENAME", { id, title: section.title }, admin.id);
+  });
 }
 
-export async function deleteNoteSectionAction(id: string): Promise<NoteResult> {
-  try {
+export async function deleteNoteSectionAction(id: string) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    await deleteNoteSection(id);
-    await logAudit("NOTE_SECTION_DELETE", { id }, admin.id);
-    return done();
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not delete section" };
-  }
+    const section = await notes.deleteNoteSection(id);
+    await logAudit("NOTE_SECTION_DELETE", { id, title: section.title }, admin.id);
+  });
 }
 
-export async function createNoteItemAction(input: {
-  sectionId: string;
-  label: string;
-  secret: string;
-  notes?: string;
-}): Promise<NoteResult> {
-  try {
+export async function createNoteItemAction(sectionId: string, input: NoteItemInput) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    if (!input.label.trim()) return { ok: false, message: "Label is required" };
-    const item = await createNoteItem(input);
-    await logAudit("NOTE_ITEM_CREATE", { id: item.id, sectionId: input.sectionId, label: item.label }, admin.id);
-    return done(item.id);
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not add entry" };
-  }
+    const item = await notes.createNoteItem({ ...noteItemSchema.parse(input), sectionId });
+    await logAudit("NOTE_ITEM_CREATE", { id: item.id, sectionId, label: item.label }, admin.id);
+  });
 }
 
-export async function updateNoteItemAction(
-  id: string,
-  input: { label: string; secret: string; notes?: string }
-): Promise<NoteResult> {
-  try {
+export async function updateNoteItemAction(id: string, input: NoteItemInput) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    if (!input.label.trim()) return { ok: false, message: "Label is required" };
-    await updateNoteItem(id, input);
-    await logAudit("NOTE_ITEM_UPDATE", { id, label: input.label }, admin.id);
-    return done();
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not update entry" };
-  }
+    const item = await notes.updateNoteItem(id, noteItemSchema.parse(input));
+    await logAudit("NOTE_ITEM_UPDATE", { id, label: item.label }, admin.id);
+  });
 }
 
-export async function deleteNoteItemAction(id: string): Promise<NoteResult> {
-  try {
+export async function deleteNoteItemAction(id: string) {
+  return mutate(async () => {
     const admin = await requireAdmin();
-    await deleteNoteItem(id);
-    await logAudit("NOTE_ITEM_DELETE", { id }, admin.id);
-    return done();
-  } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Could not delete entry" };
-  }
+    const item = await notes.deleteNoteItem(id);
+    await logAudit("NOTE_ITEM_DELETE", { id, label: item.label }, admin.id);
+  });
 }

@@ -1,19 +1,19 @@
 import { prisma } from "@/lib/prisma";
-import { JournalSourceType, Prisma } from "@/generated/prisma";
-import { createJournalEntry } from "@/server/services/journal.service";
-import type { SupplierInput } from "@/lib/validation/supplier";
 import { normalizeNpwp } from "@/lib/company";
+import type { SupplierInput } from "@/lib/validation/supplier";
+import { UserError } from "@/server/errors";
+import { logAudit } from "@/server/services/audit.service";
+import { lockRow } from "@/server/services/locks";
+import {
+  changeOpeningBalance,
+  postOpeningBalance,
+  reverseOpeningBalance,
+} from "@/server/services/opening-balance.service";
 
-const AP_ACCOUNT_CODE = "2000";
-const OWNERS_EQUITY_ACCOUNT_CODE = "3000";
-
-export async function listSuppliers() {
-  return prisma.supplier.findMany({ orderBy: { name: "asc" } });
-}
-
-export async function listActiveSuppliers() {
+/** `alsoId` keeps the supplier of a document being edited, active or not. */
+export async function listActiveSuppliers(alsoId?: string | null) {
   return prisma.supplier.findMany({
-    where: { isActive: true },
+    where: { OR: [{ isActive: true }, { id: alsoId ?? "" }] },
     orderBy: { name: "asc" },
   });
 }
@@ -22,61 +22,89 @@ export async function getSupplier(id: string) {
   return prisma.supplier.findUnique({ where: { id } });
 }
 
-// Opening balance: an amount already owed to this supplier before this
-// system was set up. Recorded as Dr Owner's Equity / Cr Hutang Dagang.
-export async function createSupplier(input: SupplierInput, createdById?: string) {
-  const openingBalance = input.openingBalance ?? 0;
+const supplierData = (input: SupplierInput) => ({
+  name: input.name.trim(),
+  contactName: input.contactName,
+  phone: input.phone,
+  email: input.email,
+  address: input.address,
+  npwp: normalizeNpwp(input.npwp),
+  isActive: input.isActive,
+});
 
+export async function createSupplier(input: SupplierInput, userId: string) {
   return prisma.$transaction(async (tx) => {
     const supplier = await tx.supplier.create({
-      data: {
-        name: input.name,
-        contactName: input.contactName,
-        phone: input.phone,
-        email: input.email,
-        address: input.address,
-        npwp: normalizeNpwp(input.npwp),
-        isActive: input.isActive,
-        openingBalance: new Prisma.Decimal(openingBalance),
-      },
+      data: { ...supplierData(input), openingBalance: input.openingBalance ?? 0 },
     });
-
-    if (openingBalance > 0 && createdById) {
-      const [apAccount, equityAccount] = await Promise.all([
-        tx.account.findUnique({ where: { code: AP_ACCOUNT_CODE } }),
-        tx.account.findUnique({ where: { code: OWNERS_EQUITY_ACCOUNT_CODE } }),
-      ]);
-      if (!apAccount || !equityAccount) {
-        throw new Error("Hutang Dagang (2000) or Owner's Equity (3000) account is not configured");
-      }
-      await createJournalEntry(
-        {
-          date: new Date(),
-          memo: `Opening balance — ${input.name}`,
-          sourceType: JournalSourceType.MANUAL,
-          createdById,
-          lines: [
-            { accountId: equityAccount.id, debit: openingBalance, credit: 0 },
-            { accountId: apAccount.id, debit: 0, credit: openingBalance },
-          ],
-        },
-        tx
-      );
-    }
-
+    await postOpeningBalance(
+      tx,
+      { kind: "supplier", name: supplier.name, amount: supplier.openingBalance },
+      userId
+    );
     return supplier;
   });
 }
 
-export async function updateSupplier(id: string, input: SupplierInput) {
-  // Opening balance is set once (at creation/import) and backed by a journal
-  // entry; editing it here would desync the ledger, so it is not updatable.
-  // The due date is informational and may be adjusted.
-  // openingBalance is set once (creation/import) and is backed by a journal
-  // entry; it is not changed on edit here.
-  const { openingBalance: _openingBalance, ...rest } = input;
-  return prisma.supplier.update({
-    where: { id },
-    data: { ...rest, npwp: normalizeNpwp(input.npwp) },
+export async function updateSupplier(id: string, input: SupplierInput, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "Supplier", id);
+    const before = await tx.supplier.findUniqueOrThrow({ where: { id } });
+    const supplier = await tx.supplier.update({
+      where: { id },
+      data: {
+        ...supplierData(input),
+        openingBalance: input.openingBalance ?? before.openingBalance,
+      },
+    });
+    await changeOpeningBalance(
+      tx,
+      "supplier",
+      { name: before.name, amount: before.openingBalance },
+      { name: supplier.name, amount: supplier.openingBalance },
+      userId
+    );
+    if (!before.openingBalance.equals(supplier.openingBalance)) {
+      await logAudit(
+        "UPDATE_SUPPLIER",
+        {
+          supplierId: id,
+          name: supplier.name,
+          before: { openingBalance: before.openingBalance },
+          after: { openingBalance: supplier.openingBalance },
+        },
+        userId,
+        tx
+      );
+    }
+    return supplier;
+  });
+}
+
+export async function deleteSupplier(id: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "Supplier", id);
+    const supplier = await tx.supplier.findUniqueOrThrow({
+      where: { id },
+      include: { _count: { select: { purchases: true, payments: true } } },
+    });
+    if (supplier._count.purchases + supplier._count.payments > 0) {
+      throw new UserError(
+        "This supplier has purchases or payments and can't be deleted. Set it to Inactive instead.",
+        "Pemasok ini sudah punya pembelian atau pembayaran, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
+      );
+    }
+    await reverseOpeningBalance(
+      tx,
+      { kind: "supplier", name: supplier.name, amount: supplier.openingBalance },
+      userId
+    );
+    await tx.supplier.delete({ where: { id } });
+    await logAudit(
+      "DELETE_SUPPLIER",
+      { supplierId: id, name: supplier.name, openingBalance: supplier.openingBalance },
+      userId,
+      tx
+    );
   });
 }

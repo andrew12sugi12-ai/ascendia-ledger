@@ -1,28 +1,28 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { supplierSchema, type SupplierInput } from "@/lib/validation/supplier";
-import * as suppliersService from "@/server/services/suppliers.service";
-
-async function requireUser() {
-  const session = await auth();
-  if (!session?.user) throw new Error("Not authenticated");
-  return session.user;
-}
+import { mutate, requireAccounting, requireAdmin } from "@/server/action";
+import * as suppliers from "@/server/services/suppliers.service";
 
 export async function createSupplierAction(input: SupplierInput) {
-  const user = await requireUser();
-  const parsed = supplierSchema.parse(input);
-  const supplier = await suppliersService.createSupplier(parsed, user.id);
-  revalidatePath("/suppliers");
-  return supplier;
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const { id } = await suppliers.createSupplier(supplierSchema.parse(input), user.id);
+    return { id };
+  });
 }
 
 export async function updateSupplierAction(id: string, input: SupplierInput) {
-  await requireUser();
-  const parsed = supplierSchema.parse(input);
-  const supplier = await suppliersService.updateSupplier(id, parsed);
-  revalidatePath("/suppliers");
-  return supplier;
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await suppliers.updateSupplier(id, supplierSchema.parse(input), user.id);
+    return { id };
+  });
+}
+
+export async function deleteSupplierAction(id: string) {
+  return mutate(async () => {
+    const admin = await requireAdmin();
+    await suppliers.deleteSupplier(id, admin.id);
+  });
 }

@@ -1,40 +1,28 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { salesmanSchema, type SalesmanInput } from "@/lib/validation/salesman";
-import * as salesmenService from "@/server/services/salesmen.service";
-
-async function requireUser() {
-  const session = await auth();
-  if (!session?.user) throw new Error("Not authenticated");
-  return session.user;
-}
-
-async function requireAdmin() {
-  const user = await requireUser();
-  if (user.role !== "ADMIN") throw new Error("Admin access required");
-  return user;
-}
+import { mutate, requireAccounting, requireAdmin } from "@/server/action";
+import * as salesmen from "@/server/services/salesmen.service";
 
 export async function createSalesmanAction(input: SalesmanInput) {
-  await requireUser();
-  const parsed = salesmanSchema.parse(input);
-  const salesman = await salesmenService.createSalesman(parsed);
-  revalidatePath("/salesmen");
-  return salesman;
+  return mutate(async () => {
+    await requireAccounting();
+    const { id } = await salesmen.createSalesman(salesmanSchema.parse(input));
+    return { id };
+  });
 }
 
 export async function updateSalesmanAction(id: string, input: SalesmanInput) {
-  await requireUser();
-  const parsed = salesmanSchema.parse(input);
-  const salesman = await salesmenService.updateSalesman(id, parsed);
-  revalidatePath("/salesmen");
-  return salesman;
+  return mutate(async () => {
+    await requireAccounting();
+    await salesmen.updateSalesman(id, salesmanSchema.parse(input));
+    return { id };
+  });
 }
 
 export async function deleteSalesmanAction(id: string) {
-  await requireAdmin();
-  await salesmenService.deleteSalesman(id);
-  revalidatePath("/salesmen");
+  return mutate(async () => {
+    const admin = await requireAdmin();
+    await salesmen.deleteSalesman(id, admin.id);
+  });
 }

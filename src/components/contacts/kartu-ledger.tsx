@@ -1,9 +1,6 @@
 import Link from "next/link";
-import { getDict } from "@/lib/i18n/server";
-import { formatIDR } from "@/lib/currency";
-import { PrintButton } from "@/components/reports/print-button";
 import { ExcelButton } from "@/components/reports/excel-button";
-import type { LedgerEntry } from "@/server/services/balances.service";
+import { PrintButton } from "@/components/reports/print-button";
 import {
   Table,
   TableBody,
@@ -13,7 +10,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { getDict } from "@/lib/i18n/server";
+import type { LedgerEntry } from "@/server/services/balances.service";
 
+/** Kartu Piutang or Kartu Hutang: every movement, with the balance after it. */
 export async function KartuLedger({
   title,
   subtitle,
@@ -31,10 +32,21 @@ export async function KartuLedger({
 }) {
   const dict = await getDict();
   const t = dict.contacts;
+  const reference = (e: LedgerEntry) =>
+    e.href && e.ref ? (
+      <Link
+        href={e.href}
+        className="text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+      >
+        {e.ref}
+      </Link>
+    ) : (
+      e.ref
+    );
 
   return (
     <section className="rounded-xl border bg-card p-4">
-      <div className="mb-3 flex items-start justify-between">
+      <div className="mb-3 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-medium">{title}</h2>
           <p className="text-xs text-muted-foreground">{subtitle}</p>
@@ -44,46 +56,51 @@ export async function KartuLedger({
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>{dict.common.date}</TableHead>
+            <TableHead className="hidden sm:table-cell">{dict.common.date}</TableHead>
             <TableHead>{t.description}</TableHead>
-            <TableHead>{dict.common.reference}</TableHead>
-            <TableHead className="text-right">{dict.common.debit}</TableHead>
-            <TableHead className="text-right">{dict.common.credit}</TableHead>
+            <TableHead className="hidden sm:table-cell">{dict.common.reference}</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{dict.common.debit}</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">{dict.common.credit}</TableHead>
             <TableHead className="text-right">{t.runningBalance}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {entries.map((e, i) => (
-            <TableRow key={i}>
-              <TableCell className="whitespace-nowrap">
-                {e.date.getTime() === 0 ? "—" : e.date.toLocaleDateString("id-ID")}
-              </TableCell>
-              <TableCell>{e.description}</TableCell>
-              <TableCell>
-                {e.href && e.ref ? (
-                  <Link
-                    href={e.href}
-                    className="text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-                  >
-                    {e.ref}
-                  </Link>
-                ) : (
-                  <span className="text-muted-foreground">{e.ref || "—"}</span>
-                )}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {e.debit ? formatIDR(e.debit) : ""}
-              </TableCell>
-              <TableCell className="text-right tabular-nums">
-                {e.credit ? formatIDR(e.credit) : ""}
-              </TableCell>
-              <TableCell className="text-right font-medium tabular-nums">{formatIDR(e.balance)}</TableCell>
-            </TableRow>
-          ))}
+          {entries.map((e, i) => {
+            const date = e.date?.toLocaleDateString("id-ID");
+            return (
+              <TableRow key={i}>
+                <TableCell className="hidden sm:table-cell">{date ?? "—"}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {e.description}
+                  <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground sm:hidden">
+                    {date && <span>{date}</span>}
+                    {reference(e)}
+                  </span>
+                </TableCell>
+                <TableCell className="hidden whitespace-normal text-muted-foreground sm:table-cell">
+                  {reference(e) || "—"}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  {e.debit ? formatIDR(e.debit) : ""}
+                </TableCell>
+                <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                  {e.credit ? formatIDR(e.credit) : ""}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {formatIDR(e.balance)}
+                  <span className="block text-xs font-normal text-muted-foreground sm:hidden">
+                    {e.debit
+                      ? `${dict.common.debit} ${formatIDR(e.debit)}`
+                      : `${dict.common.credit} ${formatIDR(e.credit)}`}
+                  </span>
+                </TableCell>
+              </TableRow>
+            );
+          })}
           {entries.length === 0 && (
             <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground">
-                {t.noSalesYet}
+              <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                {t.ledgerEmpty}
               </TableCell>
             </TableRow>
           )}
@@ -91,8 +108,11 @@ export async function KartuLedger({
         {entries.length > 0 && (
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={5}>{t.runningBalance}</TableCell>
-              <TableCell className="text-right font-semibold tabular-nums">{formatIDR(balance)}</TableCell>
+              <TableCell>{t.runningBalance}</TableCell>
+              <TableCell colSpan={4} className="hidden sm:table-cell" />
+              <TableCell className="text-right font-semibold tabular-nums">
+                {formatIDR(balance)}
+              </TableCell>
             </TableRow>
           </TableFooter>
         )}

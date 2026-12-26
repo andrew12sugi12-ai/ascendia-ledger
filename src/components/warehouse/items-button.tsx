@@ -1,6 +1,7 @@
 "use client";
 
 import { List } from "lucide-react";
+import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,76 +10,64 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { fill } from "@/lib/i18n/fill";
+import { cn } from "@/lib/utils";
 
 export type ViewItem = {
   sku: string;
   name: string;
   qty: number;
-  actual?: number | null;
+  /** What was counted when the goods were checked in. */
+  arrived?: number | null;
 };
 
-function fmtQty(n: number) {
-  return new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 }).format(n);
-}
+const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
-// A compact "N items" button that opens a scrollable list — orders/purchases can
-// carry 10+ SKUs, too many to show inline in the table.
-export function ItemsButton({
-  items,
-  title,
-  buttonLabel,
-  qtyLabel,
-  actualLabel,
-}: {
-  items: ViewItem[];
-  title: string;
-  buttonLabel: string; // e.g. "12 items"
-  qtyLabel: string;
-  actualLabel?: string;
-}) {
-  const showActual = items.some((i) => i.actual != null);
+/** "12 items": opens the list, which is often too long to show in a table row. */
+export function ItemsButton({ items, title }: { items: ViewItem[]; title: string }) {
+  const t = useI18n().dict.warehouse;
+  const counted = items.some((i) => i.arrived != null);
   return (
     <Dialog>
-      <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <List className="mr-1 h-4 w-4" />
-        {buttonLabel}
+      <DialogTrigger render={<Button variant="outline" size="xs" />}>
+        <List />
+        {fill(t.itemsCount, { n: items.length })}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="max-h-[60vh] space-y-1 overflow-y-auto">
-          <div
-            className="grid items-center gap-3 border-b px-1 pb-1 text-xs font-medium text-muted-foreground"
-            style={{ gridTemplateColumns: showActual ? "1fr auto auto" : "1fr auto" }}
-          >
-            <span>SKU</span>
-            <span className="w-16 text-right">{qtyLabel}</span>
-            {showActual && <span className="w-20 text-right">{actualLabel}</span>}
-          </div>
-          {items.map((it, i) => {
-            const mismatch = it.actual != null && it.actual !== it.qty;
-            return (
-              <div
-                key={`${it.sku}-${i}`}
-                className="grid items-center gap-3 px-1 py-1"
-                style={{ gridTemplateColumns: showActual ? "1fr auto auto" : "1fr auto" }}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm">{it.name}</p>
-                  <p className="font-mono text-[11px] text-muted-foreground">{it.sku}</p>
-                </div>
-                <span className="w-16 text-right text-sm tabular-nums">{fmtQty(it.qty)}</span>
-                {showActual && (
-                  <span
-                    className={`w-20 text-right text-sm tabular-nums ${mismatch ? "text-destructive" : ""}`}
-                  >
-                    {it.actual == null ? "—" : fmtQty(it.actual)}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+        <div className="max-h-[60vh] overflow-y-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr className="border-b [&_th]:py-1.5 [&_th]:font-medium">
+                <th>{t.item}</th>
+                <th className="w-16 text-right">{t.qty}</th>
+                {counted && <th className="w-16 text-right">{t.arrived}</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, i) => (
+                <tr key={i} className="border-b align-top last:border-0 [&_td]:py-1.5">
+                  <td>
+                    {item.name}
+                    <span className="block font-mono text-xs text-muted-foreground">{item.sku}</span>
+                  </td>
+                  <td className="text-right tabular-nums">{qty(item.qty)}</td>
+                  {counted && (
+                    <td
+                      className={cn(
+                        "text-right tabular-nums",
+                        item.arrived !== item.qty && "font-medium text-destructive"
+                      )}
+                    >
+                      {item.arrived == null ? "—" : qty(item.arrived)}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </DialogContent>
     </Dialog>

@@ -1,44 +1,46 @@
-import { listActiveCustomers } from "@/server/services/customers.service";
-import { getDict } from "@/lib/i18n/server";
-import { listActiveSuppliers } from "@/server/services/suppliers.service";
-import { listCashBankAccounts } from "@/server/services/accounts.service";
-import { getCreditSnapshotMap } from "@/server/services/credit.service";
 import { PaymentForm } from "@/components/payments/payment-form";
+import { getDict } from "@/lib/i18n/server";
+import { accountOption, listCashBankAccounts } from "@/server/services/accounts.service";
+import {
+  balanceOf,
+  loadCustomerAccounts,
+  loadSupplierAccounts,
+} from "@/server/services/balances.service";
+import { listActiveCustomers } from "@/server/services/customers.service";
+import { listActiveSuppliers } from "@/server/services/suppliers.service";
 
 export default async function NewPaymentPage({
   searchParams,
 }: {
   searchParams: Promise<{ type?: string; customerId?: string; supplierId?: string }>;
 }) {
-  const dict = await getDict();
-  const params = await searchParams;
-  const [customers, suppliers, accounts, creditSnapshot] = await Promise.all([
-    listActiveCustomers(),
-    listActiveSuppliers(),
+  const [dict, params] = await Promise.all([getDict(), searchParams]);
+  // Someone no longer active may still have a bill to settle.
+  const [customers, suppliers, accounts, customerAccounts, supplierAccounts] = await Promise.all([
+    listActiveCustomers(params.customerId),
+    listActiveSuppliers(params.supplierId),
     listCashBankAccounts(),
-    getCreditSnapshotMap(),
+    loadCustomerAccounts(),
+    loadSupplierAccounts(),
   ]);
-
-  const receivableByCustomer: Record<string, number> = Object.fromEntries(
-    Object.entries(creditSnapshot).map(([id, snap]) => [id, snap.receivable])
-  );
-
-  const defaultType =
-    params.type === "SUPPLIER_PAYMENT" || params.supplierId
-      ? ("SUPPLIER_PAYMENT" as const)
-      : ("CUSTOMER_RECEIPT" as const);
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">{dict.payments.newPayment}</h1>
       <PaymentForm
-        customers={customers.map((c) => ({ id: c.id, label: c.name }))}
+        customers={customers.map((c) => ({ id: c.id, label: c.name, hint: c.city ?? undefined }))}
         suppliers={suppliers.map((s) => ({ id: s.id, label: s.name }))}
-        accounts={accounts.map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` }))}
-        defaultType={defaultType}
+        accounts={accounts.map(accountOption)}
+        balances={Object.fromEntries(
+          [...customerAccounts, ...supplierAccounts].map((a) => [a.id, balanceOf(a)])
+        )}
+        defaultType={
+          params.type === "SUPPLIER_PAYMENT" || params.supplierId
+            ? "SUPPLIER_PAYMENT"
+            : "CUSTOMER_RECEIPT"
+        }
         defaultCustomerId={params.customerId}
         defaultSupplierId={params.supplierId}
-        receivableByCustomer={receivableByCustomer}
       />
     </div>
   );

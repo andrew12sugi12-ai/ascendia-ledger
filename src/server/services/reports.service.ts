@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { AccountType } from "@/generated/prisma";
 import { PPN_ACCOUNTS, PPN_EFFECTIVE_RATE } from "@/lib/company";
+import { POSTED } from "@/server/sale-status";
+import { balanceOf, loadCustomerAccounts } from "@/server/services/balances.service";
 
 export type TrialBalanceRow = {
   accountId: string;
@@ -195,7 +197,7 @@ export type FakturRow = {
 export async function getPpnOutputDetail(startDate: Date, endDate: Date): Promise<FakturRow[]> {
   const [sales, returns] = await Promise.all([
     prisma.sale.findMany({
-      where: { isPpn: true, ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
+      where: { status: { in: POSTED }, isPpn: true, ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
       include: { customer: { select: { name: true, npwp: true } } },
       orderBy: { date: "asc" },
     }),
@@ -294,8 +296,6 @@ export async function getBalanceSheet(asOfDate: Date) {
     (r) => r.isLongTerm && isIntangibleCode(r.code) && r.balance !== 0
   );
 
-  const totalCurrentAssets =
-    cashBankTotal + sumBalance(otherCurrentAssetRows);
   const totalLongTermAssets = sumBalance(longTermAssetRows);
   const totalIntangibleAssets = sumBalance(intangibleAssetRows);
 
@@ -305,7 +305,6 @@ export async function getBalanceSheet(asOfDate: Date) {
   );
   const currentLiabilityRows = liabilityRows.filter((r) => !r.isLongTerm);
   const longTermLiabilityRows = liabilityRows.filter((r) => r.isLongTerm);
-  const totalCurrentLiabilities = sumBalance(currentLiabilityRows);
   const totalLongTermLiabilities = sumBalance(longTermLiabilityRows);
 
   // No year-end closing entries in v1: current-period earnings are shown live
@@ -318,21 +317,11 @@ export async function getBalanceSheet(asOfDate: Date) {
   const currentEarnings = incomeStatement.netIncome;
   const totalEquity = totalEquityAccounts + currentEarnings;
 
-  // Detail schedules: receivables per customer, payables per supplier.
-  const [receivablesRaw, payablesDetail] = await Promise.all([
-    getReceivablesByCustomer(),
-    getPayablesBySupplier(),
-  ]);
-
-  // Reclassify customer credit balances (overpayments / advances) out of AR.
-  // A customer whose receipts exceed their invoices is money we owe them — an
-  // advance — so it belongs in liabilities as "Uang Muka Pelanggan", not netted
-  // against receivables as a negative AR (which hides it from the balance sheet).
-  const receivablesDetail = receivablesRaw.filter((c) => c.amount > 0);
-  const advancesDetail = receivablesRaw
-    .filter((c) => c.amount < 0)
-    .map((c) => ({ id: c.id, name: c.name, amount: -c.amount }));
-  const customerAdvances = advancesDetail.reduce((s, a) => s + a.amount, 0);
+  // A customer who paid more than was billed: that is money we owe them (Uang
+  // Muka Pelanggan), so it belongs under liabilities. Netted against what the
+  // others owe us, it would disappear from the balance sheet.
+  const customers = await loadCustomerAccounts({}, asOfDate);
+  const customerAdvances = customers.reduce((s, c) => s - Math.min(0, balanceOf(c)), 0);
 
   let customerAdvanceRows: TrialBalanceRow[] = [];
   if (customerAdvances > 0.005) {
@@ -371,11 +360,11 @@ export async function getBalanceSheet(asOfDate: Date) {
 
   const currentLiabilityRowsAll = [...currentLiabilityRows, ...customerAdvanceRows];
 
-  // Recompute totals after the reclassification (assets and liabilities both
-  // rise by the advance amount, so the sheet stays balanced).
-  const totalCurrentAssetsAdj = cashBankTotal + sumBalance(otherCurrentAssetRows);
+  // The totals come after the advances were moved: assets and liabilities both
+  // rise by the same amount, so the sheet stays balanced.
+  const totalCurrentAssets = cashBankTotal + sumBalance(otherCurrentAssetRows);
   const totalAssets = sumBalance(assetRows);
-  const totalCurrentLiabilitiesAdj = sumBalance(currentLiabilityRowsAll);
+  const totalCurrentLiabilities = sumBalance(currentLiabilityRowsAll);
   const totalLiabilities = sumBalance(liabilityRows) + customerAdvances;
 
   const isBalanced = Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
@@ -386,12 +375,12 @@ export async function getBalanceSheet(asOfDate: Date) {
     otherCurrentAssetRows,
     longTermAssetRows,
     intangibleAssetRows,
-    totalCurrentAssets: totalCurrentAssetsAdj,
+    totalCurrentAssets,
     totalLongTermAssets,
     totalIntangibleAssets,
     currentLiabilityRows: currentLiabilityRowsAll,
     longTermLiabilityRows,
-    totalCurrentLiabilities: totalCurrentLiabilitiesAdj,
+    totalCurrentLiabilities,
     totalLongTermLiabilities,
     equityRows,
     currentEarnings,
@@ -399,34 +388,7 @@ export async function getBalanceSheet(asOfDate: Date) {
     totalLiabilities,
     totalEquity,
     isBalanced,
-    receivablesDetail,
-    advancesDetail,
-    customerAdvances,
-    payablesDetail,
   };
-}
-
-// Detail schedules for the balance sheet supporting notes.
-async function getReceivablesByCustomer() {
-  const { listCustomersWithReceivables } = await import(
-    "@/server/services/balances.service"
-  );
-  const rows = await listCustomersWithReceivables();
-  return rows
-    .filter((c) => c.receivable !== 0)
-    .map((c) => ({ id: c.id, name: c.name, amount: c.receivable }))
-    .sort((a, b) => b.amount - a.amount);
-}
-
-async function getPayablesBySupplier() {
-  const { listSuppliersWithPayables } = await import(
-    "@/server/services/balances.service"
-  );
-  const rows = await listSuppliersWithPayables();
-  return rows
-    .filter((s) => s.payable !== 0)
-    .map((s) => ({ id: s.id, name: s.name, amount: s.payable }))
-    .sort((a, b) => b.amount - a.amount);
 }
 
 // Direct-method cash flow: every journal line touching a Kas/Bank (10xx)

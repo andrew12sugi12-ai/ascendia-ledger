@@ -14,15 +14,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-
-import { reportToday, reportFirstOfMonth } from "@/lib/report-dates";
-
-const todayISO = reportToday;
-const firstOfMonthISO = reportFirstOfMonth;
+import { reportDate, reportRange } from "@/lib/report-dates";
 
 function Row({ label, amount }: { label: string; amount: number }) {
   return (
-    <div className="flex justify-between pl-4 text-sm">
+    <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap pl-4 text-sm">
       <span>{label}</span>
       <span className={amount < 0 ? "text-destructive" : ""}>{formatIDR(amount)}</span>
     </div>
@@ -36,10 +32,7 @@ export default async function CashFlowPage({
 }) {
   const dict = await getDict();
   const params = await searchParams;
-  const start = params.start ?? firstOfMonthISO();
-  const end = params.end ?? todayISO();
-  const startDate = new Date(`${start}T00:00:00`);
-  const endDate = new Date(`${end}T23:59:59`);
+  const { start, end, startDate, endDate } = reportRange(params.start, params.end);
 
   const [flow, indirect] = await Promise.all([
     getCashFlow(startDate, endDate),
@@ -49,11 +42,11 @@ export default async function CashFlowPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <h1 className="text-2xl font-semibold tracking-tight">{t.cashFlowTitle}</h1>
         <div className="flex flex-wrap items-end gap-3">
-          <DateFilter paramName="start" label={t.from} defaultValue={firstOfMonthISO()} />
-          <DateFilter paramName="end" label={t.to} defaultValue={todayISO()} />
+          <DateFilter paramName="start" label={t.from} defaultValue={start} />
+          <DateFilter paramName="end" label={t.to} defaultValue={end} />
           <ExcelButton href={`/api/reports/export?type=cashflow&start=${start}&end=${end}`} />
           <PrintButton />
         </div>
@@ -63,8 +56,11 @@ export default async function CashFlowPage({
         <div className="border-b pb-3 text-center">
           <p className="text-base font-semibold">{t.companyName}</p>
           <p className="text-sm font-medium">{t.cashFlowTitle}</p>
+          <p className="text-xs text-muted-foreground">
+            {reportDate(start)} – {reportDate(end)}
+          </p>
         </div>
-        <div className="flex justify-between text-sm font-medium">
+        <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap text-sm font-medium">
           <span>{t.openingBalance}</span>
           <span>{formatIDR(flow.openingBalance)}</span>
         </div>
@@ -83,7 +79,7 @@ export default async function CashFlowPage({
           {flow.otherMovements !== 0 && (
             <Row label={t.otherMovements} amount={flow.otherMovements} />
           )}
-          <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+          <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t pt-2 text-sm font-semibold">
             <span>{t.netOperating}</span>
             <span className={flow.netOperating < 0 ? "text-destructive" : ""}>
               {formatIDR(flow.netOperating)}
@@ -97,7 +93,7 @@ export default async function CashFlowPage({
           </h2>
           <Row label={t.assetPurchases} amount={flow.assetPurchases} />
           <Row label={t.assetSales} amount={flow.assetSales} />
-          <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+          <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t pt-2 text-sm font-semibold">
             <span>{t.netInvesting}</span>
             <span className={flow.netInvesting < 0 ? "text-destructive" : ""}>
               {formatIDR(flow.netInvesting)}
@@ -112,7 +108,7 @@ export default async function CashFlowPage({
           <Row label={t.loanProceeds} amount={flow.loanProceeds} />
           <Row label={t.loanRepayments} amount={flow.loanRepayments} />
           {flow.ownerCapital !== 0 && <Row label={t.ownerCapital} amount={flow.ownerCapital} />}
-          <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+          <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t pt-2 text-sm font-semibold">
             <span>{t.netFinancing}</span>
             <span className={flow.netFinancing < 0 ? "text-destructive" : ""}>
               {formatIDR(flow.netFinancing)}
@@ -122,14 +118,14 @@ export default async function CashFlowPage({
 
         <Separator />
 
-        <div className="flex justify-between text-sm font-semibold">
+        <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap text-sm font-semibold">
           <span>{t.netChange}</span>
           <span className={flow.netChange < 0 ? "text-destructive" : ""}>
             {formatIDR(flow.netChange)}
           </span>
         </div>
 
-        <div className="flex justify-between text-lg font-bold">
+        <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap text-lg font-bold">
           <span>{t.closingBalance}</span>
           <span>{formatIDR(flow.closingBalance)}</span>
         </div>
@@ -146,7 +142,7 @@ export default async function CashFlowPage({
         {indirect.workingCapital.map((w) => (
           <Row key={w.code} label={w.name} amount={w.effect} />
         ))}
-        <div className="flex justify-between border-t pt-2 text-sm font-semibold">
+        <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t pt-2 text-sm font-semibold">
           <span>{t.netOperating}</span>
           <span className={indirect.netOperatingIndirect < 0 ? "text-destructive" : ""}>
             {formatIDR(indirect.netOperatingIndirect)}

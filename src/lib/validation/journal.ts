@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateField } from "@/lib/validation/date";
 
 export const journalLineSchema = z
   .object({
@@ -14,7 +15,7 @@ export const journalLineSchema = z
 
 export const journalEntrySchema = z
   .object({
-    date: z.date(),
+    date: dateField,
     memo: z.string().optional(),
     reference: z.string().optional(),
     lines: z.array(journalLineSchema).min(2, "At least two lines are required"),

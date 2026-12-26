@@ -4,13 +4,11 @@ import { formatIDR } from "@/lib/currency";
 import { DateFilter } from "@/components/reports/date-filter";
 import { PrintButton } from "@/components/reports/print-button";
 import { ExcelButton } from "@/components/reports/excel-button";
-import { reportToday } from "@/lib/report-dates";
-
-const todayISO = reportToday;
+import { reportDate, reportDay } from "@/lib/report-dates";
 
 function Row({ label, amount, indent }: { label: string; amount: number; indent?: boolean }) {
   return (
-    <div className={`flex justify-between text-sm ${indent ? "pl-4" : ""}`}>
+    <div className={`flex justify-between gap-4 text-sm [&>:last-child]:whitespace-nowrap ${indent ? "pl-4" : ""}`}>
       <span>{label}</span>
       <span className="tabular-nums">{formatIDR(amount)}</span>
     </div>
@@ -19,7 +17,7 @@ function Row({ label, amount, indent }: { label: string; amount: number; indent?
 
 function SubtotalRow({ label, amount }: { label: string; amount: number }) {
   return (
-    <div className="flex justify-between border-t pt-1.5 text-sm font-semibold">
+    <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t pt-1.5 text-sm font-semibold">
       <span>{label}</span>
       <span className="tabular-nums">{formatIDR(amount)}</span>
     </div>
@@ -33,19 +31,18 @@ export default async function BalanceSheetPage({
 }) {
   const dict = await getDict();
   const params = await searchParams;
-  const asOf = params.asOf ?? todayISO();
-  const asOfDate = new Date(`${asOf}T23:59:59`);
+  const asOf = reportDay(params.asOf);
 
-  const sheet = await getBalanceSheet(asOfDate);
+  const sheet = await getBalanceSheet(asOf.date);
   const t = dict.reports;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <h1 className="text-2xl font-semibold tracking-tight">{t.balanceSheetTitle}</h1>
         <div className="flex flex-wrap items-end gap-3">
-          <DateFilter paramName="asOf" label={t.asOf} defaultValue={todayISO()} />
-          <ExcelButton href={`/api/reports/export?type=balance&end=${asOf}`} />
+          <DateFilter paramName="asOf" label={t.asOf} defaultValue={asOf.day} />
+          <ExcelButton href={`/api/reports/export?type=balance&end=${asOf.day}`} />
           <PrintButton />
         </div>
       </div>
@@ -54,7 +51,7 @@ export default async function BalanceSheetPage({
         <p className="text-base font-semibold">{t.companyName}</p>
         <p className="text-sm font-medium">{t.balanceSheetTitle}</p>
         <p className="text-xs text-muted-foreground">
-          {t.asOf} {new Date(`${asOf}T00:00:00`).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
+          {t.asOf} {reportDate(asOf.day)}
         </p>
       </div>
 
@@ -93,7 +90,7 @@ export default async function BalanceSheetPage({
             </section>
           )}
 
-          <div className="flex justify-between border-t-2 border-foreground/30 pt-2 text-base font-bold">
+          <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t-2 border-foreground/30 pt-2 text-base font-bold">
             <span>{t.totalAssets}</span>
             <span className="tabular-nums">{formatIDR(sheet.totalAssets)}</span>
           </div>
@@ -146,7 +143,7 @@ export default async function BalanceSheetPage({
             <SubtotalRow label={t.totalEquity} amount={sheet.totalEquity} />
           </section>
 
-          <div className="flex justify-between border-t-2 border-foreground/30 pt-2 text-base font-bold">
+          <div className="flex justify-between gap-4 [&>:last-child]:whitespace-nowrap border-t-2 border-foreground/30 pt-2 text-base font-bold">
             <span>
               {t.totalLiabilities} + {t.equity}
             </span>

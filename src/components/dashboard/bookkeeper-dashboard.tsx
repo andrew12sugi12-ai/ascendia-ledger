@@ -1,380 +1,304 @@
-import Link from "next/link";
+import type { Dict, Locale } from "@/lib/i18n/dictionaries";
+import { age, fill } from "@/lib/i18n/fill";
+import { formatIDR, formatIDRShort } from "@/lib/currency";
+import { addDays } from "@/lib/dashboard-math";
 import {
-  Wallet,
-  ArrowDownLeft,
-  ArrowUpRight,
-  Boxes,
-  TrendingUp,
-  CalendarClock,
-  FileCheck,
-  Landmark,
-  Building2,
-  ClipboardCheck,
-  Receipt,
-  AlertTriangle,
-  Lock,
-  CheckCircle2,
-  type LucideIcon,
-} from "lucide-react";
-import { formatIDR, formatIDRCompact } from "@/lib/currency";
-import { prisma } from "@/lib/prisma";
-import { getAccountBalance, listCashBankAccounts } from "@/server/services/accounts.service";
-import { getInventoryValue } from "@/server/services/products.service";
-import { listJournalEntries } from "@/server/services/journal.service";
-import {
-  getMonthlyRevenue,
-  getUpcomingInvoices,
-  getPendingGiroList,
-  getUpcomingLoanInstallments,
+  getApprovalQueue,
+  getCashAccounts,
+  getLedgerChecks,
+  getLoanInstallmentsDue,
+  getPayables,
+  getPendingGiros,
+  getReceivables,
 } from "@/server/services/dashboard.service";
 import { getDueDepreciation } from "@/server/services/fixed-assets.service";
-import { listPendingOrders } from "@/server/services/orders.service";
-import { listPendingExpenseRequests } from "@/server/services/expense-requests.service";
-import { getLockedThrough } from "@/server/services/period.service";
-import { RevenueBarChart } from "@/components/dashboard/revenue-bar-chart";
-import { StatCard, DuePill } from "@/components/dashboard/cards";
-import { Badge } from "@/components/ui/badge";
+import { listLatestEntries } from "@/server/services/journal.service";
+import { getLockedDay } from "@/server/services/period.service";
+import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  DashboardHeader,
+  Empty,
+  Panel,
+  RowList,
+  StatusList,
+  Takeaway,
+  type Row,
+  type StatusItem,
+} from "@/components/dashboard/parts";
 
-async function getAccountTotal(code: string) {
-  const account = await prisma.account.findUnique({ where: { code } });
-  if (!account) return 0;
-  const { totalDebit, totalCredit } = await getAccountBalance(account.id);
-  return account.normalBalance === "DEBIT" ? totalDebit - totalCredit : totalCredit - totalDebit;
-}
+const WEEKS = 4;
 
-// A compact "work queue" tile linking to where the bookkeeper acts on it.
-function QueueCard({
-  label,
-  count,
-  icon: Icon,
-  href,
-}: {
-  label: string;
-  count: number;
-  icon: LucideIcon;
-  href: string;
-}) {
-  const active = count > 0;
-  return (
-    <Link href={href}>
-      <div
-        className={
-          "rounded-xl border bg-card p-4 transition-colors hover:border-primary/50" +
-          (active ? " border-amber-500/40" : "")
+export async function BookkeeperDashboard({ dict, locale }: { dict: Dict; locale: Locale }) {
+  const t = dict.acctDash;
+  const rp = (n: number) => formatIDRShort(n, locale);
+  const dateLocale = locale === "id" ? "id-ID" : "en-GB";
+  const now = new Date();
+
+  const [queue, giros, depreciation, receivables, payables, loans, cash, checks, lockedDay, entries] =
+    await Promise.all([
+      getApprovalQueue(now),
+      getPendingGiros(now),
+      getDueDepreciation(500),
+      getReceivables(now),
+      getPayables(now),
+      getLoanInstallmentsDue(30, now),
+      getCashAccounts(),
+      getLedgerChecks(),
+      getLockedDay(),
+      listLatestEntries(6),
+    ]);
+
+  // ── To process: only what is actually waiting
+  const dueGiros = giros.filter((g) => g.days <= 0);
+  const depreciationTotal = depreciation.reduce((s, d) => s + d.amount, 0);
+  const todo: Row[] = [
+    {
+      key: "orders",
+      n: queue.orders.count,
+      title: t.orders,
+      sub: fill(t.ordersWhy, {
+        amount: rp(queue.orders.amount),
+        age: age(queue.orders.oldestDays, dict),
+      }),
+      value: fill(t.nOrders, { n: queue.orders.count }),
+      href: "/approvals",
+    },
+    {
+      key: "expenses",
+      n: queue.expenses.count,
+      title: t.expenses,
+      sub: fill(t.expensesWhy, {
+        amount: rp(queue.expenses.amount),
+        age: age(queue.expenses.oldestDays, dict),
+      }),
+      value: fill(t.nRequests, { n: queue.expenses.count }),
+      href: "/approvals",
+    },
+    {
+      key: "giros",
+      n: dueGiros.length,
+      title: t.giros,
+      sub: fill(t.girosWhy, { amount: rp(dueGiros.reduce((s, g) => s + g.amount, 0)) }),
+      value: fill(t.nGiros, { n: dueGiros.length }),
+      href: "/payments",
+    },
+    {
+      key: "depreciation",
+      n: depreciation.length,
+      title: t.depreciation,
+      sub: fill(t.depreciationWhy, { amount: rp(depreciationTotal) }),
+      value: fill(t.nEntries, { n: depreciation.length }),
+      href: "/assets",
+    },
+    {
+      key: "discrepancies",
+      n: checks.discrepancies,
+      title: t.discrepancies,
+      sub: t.discrepanciesWhy,
+      value: fill(t.nPurchases, { n: checks.discrepancies }),
+      href: "/purchases",
+    },
+  ].filter((r) => r.n > 0);
+
+  // ── Are the books in order?
+  const compare = (cards: number, ledger: number) => Math.abs(cards - ledger) >= 1;
+  const arOff = compare(receivables.subledgerTotal, checks.ar);
+  const apOff = compare(payables.subledgerTotal, checks.ap);
+  const belowZero = cash.filter((a) => a.balance < 0);
+  // Unlocking writes 1970-01-01, which means "nothing is locked".
+  const health: StatusItem[] = [
+    Math.abs(checks.imbalance) < 1
+      ? { status: "ok", text: t.balancedOk }
+      : {
+          status: "bad",
+          text: fill(t.balancedBad, { amount: formatIDR(Math.abs(checks.imbalance)) }),
+          href: "/reports/trial-balance",
+        },
+    arOff
+      ? {
+          status: "warn",
+          text: fill(t.arBad, { amount: formatIDR(Math.abs(receivables.subledgerTotal - checks.ar)) }),
+          detail: fill(t.arWhy, { a: formatIDR(receivables.subledgerTotal), b: formatIDR(checks.ar) }),
+          href: "/journal-entries",
         }
-      >
-        <div className="flex items-start justify-between">
-          <p className="text-sm text-muted-foreground">{label}</p>
-          <div
-            className={
-              "flex size-9 items-center justify-center rounded-lg " +
-              (active
-                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                : "bg-muted text-muted-foreground")
-            }
-          >
-            <Icon className="size-5" />
-          </div>
-        </div>
-        <p className="mt-2 text-2xl font-semibold tracking-tight">{count}</p>
-      </div>
-    </Link>
-  );
-}
+      : { status: "ok", text: t.arOk },
+    apOff
+      ? {
+          status: "warn",
+          text: fill(t.apBad, { amount: formatIDR(Math.abs(payables.subledgerTotal - checks.ap)) }),
+          detail: fill(t.apWhy, { a: formatIDR(payables.subledgerTotal), b: formatIDR(checks.ap) }),
+          href: "/journal-entries",
+        }
+      : { status: "ok", text: t.apOk },
+    belowZero.length > 0
+      ? {
+          status: "bad",
+          text: fill(t.cashBad, { n: belowZero.length }),
+          detail: belowZero.map((a) => a.name).join(", "),
+          href: "/accounts",
+        }
+      : { status: "ok", text: t.cashOk },
+    checks.negativeStock > 0
+      ? { status: "warn", text: fill(t.stockBad, { n: checks.negativeStock }), href: "/products" }
+      : { status: "ok", text: t.stockOk },
+    {
+      status: "info",
+      text: lockedDay
+        ? fill(t.lockedThrough, {
+            date: new Date(lockedDay).toLocaleDateString(dateLocale, { day: "numeric", month: "long", year: "numeric" }),
+          })
+        : t.notLocked,
+    },
+  ];
 
-export async function BookkeeperDashboard({ dict }: { dict: Awaited<ReturnType<typeof import("@/lib/i18n/server").getDict>> }) {
-  const t = dict.dashboard;
+  // ── Money in and out by due date: overdue, then the next four weeks
+  const moneyIn = [
+    ...receivables.invoices.map((i) => ({ days: i.days, amount: i.open })),
+    ...giros.map((g) => ({ days: g.days, amount: g.amount })),
+  ];
+  const bills = [
+    ...payables.bills.map((b) => ({ ...b, kind: t.supplier })),
+    ...loans.map((l) => ({ ...l, kind: t.loan })),
+  ].sort((a, b) => a.days - b.days);
+  const moneyOut = bills.map((b) => ({ days: b.days, amount: b.open }));
+  const between = (rows: { days: number; amount: number }[], from: number, to: number) =>
+    rows.filter((r) => r.days >= from && r.days <= to).reduce((s, r) => s + r.amount, 0);
+  const shortDate = (d: Date) => d.toLocaleDateString(dateLocale, { day: "numeric", month: "short" });
+  const flow = [
+    { label: t.flowLate, title: t.flowLate, values: [between(moneyIn, -Infinity, -1), between(moneyOut, -Infinity, -1)] },
+    ...Array.from({ length: WEEKS }, (_, i) => {
+      const from = addDays(now, i * 7);
+      const to = addDays(now, i * 7 + 6);
+      const label = fill(t.flowNext, {
+        from: from.getMonth() === to.getMonth() ? from.getDate() : shortDate(from),
+        to: shortDate(to),
+      });
+      return {
+        label,
+        title: label,
+        values: [between(moneyIn, i * 7, i * 7 + 6), between(moneyOut, i * 7, i * 7 + 6)],
+      };
+    }),
+  ];
 
-  const cashBankAccounts = await listCashBankAccounts();
-  const cashBankBalances = await Promise.all(
-    cashBankAccounts.map(async (account) => {
-      const { totalDebit, totalCredit } = await getAccountBalance(account.id);
-      return { account, balance: totalDebit - totalCredit };
-    })
-  );
-  const totalCashBank = cashBankBalances.reduce((sum, b) => sum + b.balance, 0);
-
-  const [
-    accountsReceivable,
-    accountsPayable,
-    inventoryValue,
-    recentEntries,
-    monthlyRevenue,
-    upcomingInvoices,
-    pendingGiros,
-    upcomingLoans,
-    dueDepreciation,
-    pendingOrders,
-    pendingExpenses,
-    lockedThrough,
-  ] = await Promise.all([
-    getAccountTotal("1100"),
-    getAccountTotal("2000"),
-    getInventoryValue(),
-    listJournalEntries(5),
-    getMonthlyRevenue(12),
-    getUpcomingInvoices(30, 500),
-    getPendingGiroList(500),
-    getUpcomingLoanInstallments(30, 7),
-    getDueDepreciation(7),
-    listPendingOrders(),
-    listPendingExpenseRequests(),
-    getLockedThrough(),
-  ]);
-
-  const overdueCount = upcomingInvoices.filter((i) => i.days < 0).length;
-  const latestEntries = recentEntries.slice(0, 5);
-  const nonZeroBalances = cashBankBalances.filter((b) => b.balance !== 0);
-  const invoicesForDisplay = upcomingInvoices.slice(0, 7);
-  const girosForDisplay = pendingGiros.slice(0, 7);
-  const lockMeaningful =
-    lockedThrough != null && lockedThrough.getFullYear() > 1970;
+  const dueText = (days: number) =>
+    days < 0 ? fill(t.late, { n: -days }) : days === 0 ? t.dueToday : fill(t.dueIn, { n: days });
+  const dueTone = (days: number): Row["valueTone"] => (days < 0 ? "bad" : days <= 7 ? "warn" : undefined);
+  const payable = bills.filter((b) => b.days <= 30);
+  const balances = cash.filter((a) => a.balance !== 0);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{t.accountingTitle}</h1>
-          <p className="text-sm text-muted-foreground">{t.accountingSubtitle}</p>
-        </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs text-muted-foreground">
-          {lockMeaningful ? (
-            <>
-              <Lock className="size-3.5" />
-              {t.booksLockedThrough.replace(
-                "{date}",
-                (lockedThrough as Date).toLocaleDateString("id-ID")
-              )}
-            </>
+      <DashboardHeader title={t.title} subtitle={t.subtitle} />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title={t.todoTitle} hint={t.todoHint}>
+          {todo.length > 0 ? <RowList rows={todo} /> : <Empty done>{t.todoDone}</Empty>}
+        </Panel>
+        <Panel title={t.checksTitle} hint={t.checksHint}>
+          <StatusList items={health} />
+        </Panel>
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel title={t.flowTitle} hint={t.flowHint} className="xl:col-span-2">
+          <Takeaway>
+            {fill(t.flowMore, {
+              in: rp(between(moneyIn, 0, WEEKS * 7 - 1)),
+              out: rp(between(moneyOut, 0, WEEKS * 7 - 1)),
+            })}
+          </Takeaway>
+          <ColumnChart
+            unit="idr"
+            caption={t.flowTitle}
+            series={[
+              { name: t.flowIn, tone: "good" },
+              { name: t.flowOut, tone: "sales" },
+            ]}
+            points={flow}
+          />
+        </Panel>
+        <Panel title={t.cashTitle} hint={t.cashHint} action={{ href: "/accounts", label: t.seeAll }}>
+          {balances.length > 0 ? (
+            <RowList
+              rows={[
+                ...balances.map((a) => ({
+                  key: a.id,
+                  title: a.name,
+                  sub: a.code,
+                  value: formatIDR(a.balance),
+                  valueSub: a.balance < 0 ? t.belowZero : undefined,
+                  valueTone: "bad" as const,
+                })),
+                {
+                  key: "total",
+                  title: dict.common.total,
+                  value: formatIDR(balances.reduce((s, a) => s + a.balance, 0)),
+                },
+              ]}
+            />
           ) : (
-            <>
-              <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              {t.booksOpen}
-            </>
+            <Empty>{t.cashNone}</Empty>
           )}
-        </span>
-      </div>
-
-      {/* Work queue — what the bookkeeper needs to act on */}
-      <div>
-        <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t.needsAttention}</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <QueueCard label={t.ordersToApprove} count={pendingOrders.length} icon={ClipboardCheck} href="/approvals" />
-          <QueueCard label={t.expenseRequests} count={pendingExpenses.length} icon={Receipt} href="/approvals" />
-          <QueueCard label={t.overdueInvoicesCount} count={overdueCount} icon={AlertTriangle} href="/customers" />
-          <QueueCard label={t.girosToClear} count={pendingGiros.length} icon={FileCheck} href="/payments" />
-        </div>
-      </div>
-
-      {/* Financial snapshot */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label={t.cashBank}
-          value={formatIDRCompact(totalCashBank)}
-          icon={Wallet}
-          tint="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-        />
-        <StatCard
-          label={t.receivables}
-          value={formatIDRCompact(accountsReceivable)}
-          icon={ArrowDownLeft}
-          tint="bg-blue-500/10 text-blue-600 dark:text-blue-400"
-        />
-        <StatCard
-          label={t.payables}
-          value={formatIDRCompact(accountsPayable)}
-          icon={ArrowUpRight}
-          tint="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-        />
-        <StatCard
-          label={t.inventoryValue}
-          value={formatIDRCompact(inventoryValue)}
-          icon={Boxes}
-          tint="bg-violet-500/10 text-violet-600 dark:text-violet-400"
-        />
-      </div>
-
-      <div className="rounded-xl border bg-card p-4">
-        <div className="mb-2 flex items-center gap-2">
-          <TrendingUp className="size-4 text-muted-foreground" />
-          <h2 className="text-base font-medium">{t.revenueTrend}</h2>
-        </div>
-        <RevenueBarChart data={monthlyRevenue} />
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-4">
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <div className="flex items-center gap-2">
-            <CalendarClock className="size-4 text-muted-foreground" />
-            <h2 className="text-base font-medium">{t.upcomingInvoices}</h2>
-          </div>
-          <div className="-mx-4 border-t">
-            {invoicesForDisplay.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">{t.noUpcoming}</p>
-            )}
-            {invoicesForDisplay.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between border-b px-4 py-2.5 text-sm last:border-b-0">
-                <div className="flex items-center gap-2">
-                  <span className="max-w-40 truncate">{inv.customer}</span>
-                  <DuePill days={inv.days} dict={t as unknown as Record<string, string>} />
-                </div>
-                <span className="font-medium">{formatIDR(inv.amount)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <div className="flex items-center gap-2">
-            <FileCheck className="size-4 text-muted-foreground" />
-            <h2 className="text-base font-medium">{t.pendingGiros}</h2>
-          </div>
-          <div className="-mx-4 border-t">
-            {girosForDisplay.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">{t.noPendingGiros}</p>
-            )}
-            {girosForDisplay.map((g) => (
-              <div key={g.id} className="flex items-center justify-between border-b px-4 py-2.5 text-sm last:border-b-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{g.number}</span>
-                  <span className="max-w-32 truncate">{g.customer}</span>
-                  <DuePill days={g.days} dict={t as unknown as Record<string, string>} />
-                </div>
-                <span className="font-medium">{formatIDR(g.amount)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <div className="flex items-center gap-2">
-            <Landmark className="size-4 text-muted-foreground" />
-            <h2 className="text-base font-medium">{t.loanInstallmentsDue}</h2>
-          </div>
-          <div className="-mx-4 border-t">
-            {upcomingLoans.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">{t.noLoanDue}</p>
-            )}
-            {upcomingLoans.map((l) => (
-              <Link
-                key={l.id}
-                href={`/liabilities/loans/${l.loanId}`}
-                className="flex items-center justify-between border-b px-4 py-2.5 text-sm last:border-b-0 hover:bg-muted/50"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="max-w-32 truncate">{l.lender}</span>
-                  <span className="font-mono text-xs text-muted-foreground">#{l.sequence}</span>
-                  <DuePill days={l.days} dict={t as unknown as Record<string, string>} />
-                </div>
-                <span className="font-medium">{formatIDR(l.amount)}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <div className="flex items-center gap-2">
-            <Building2 className="size-4 text-muted-foreground" />
-            <h2 className="text-base font-medium">{dict.assets.depreciationDue}</h2>
-          </div>
-          <div className="-mx-4 border-t">
-            {dueDepreciation.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">{dict.assets.noDepreciationDue}</p>
-            )}
-            {dueDepreciation.map((d) => (
-              <Link
-                key={d.id}
-                href={`/assets/${d.assetId}`}
-                className="flex items-center justify-between border-b px-4 py-2.5 text-sm last:border-b-0 hover:bg-muted/50"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="max-w-32 truncate">{d.assetName}</span>
-                  <span className="font-mono text-xs text-muted-foreground">#{d.sequence}</span>
-                </div>
-                <span className="font-medium">{formatIDR(d.amount)}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
+        </Panel>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <h2 className="text-base font-medium">{t.cashBankBreakdown}</h2>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{dict.common.account}</TableHead>
-                <TableHead className="text-right">{t.balance}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {nonZeroBalances.map(({ account, balance }) => (
-                <TableRow key={account.id}>
-                  <TableCell>
-                    {account.code} — {account.name}
-                  </TableCell>
-                  <TableCell className="text-right">{formatIDR(balance)}</TableCell>
-                </TableRow>
-              ))}
-              {nonZeroBalances.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={2} className="text-center text-muted-foreground">
-                    {t.noBalances}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-            {nonZeroBalances.length > 0 && (
-              <TableFooter>
-                <TableRow>
-                  <TableCell>{dict.common.total}</TableCell>
-                  <TableCell className="text-right">{formatIDR(totalCashBank)}</TableCell>
-                </TableRow>
-              </TableFooter>
-            )}
-          </Table>
-        </div>
-
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <h2 className="text-base font-medium">{t.recentEntries}</h2>
-          <div className="-mx-4 -mb-4 border-t">
-            {latestEntries.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">{t.noEntries}</p>
-            )}
-            {latestEntries.map((entry) => {
-              const total = entry.lines.reduce((sum, l) => sum + Number(l.debit), 0);
-              return (
-                <Link
-                  key={entry.id}
-                  href={`/journal-entries/${entry.id}`}
-                  className="flex items-center justify-between border-b px-4 py-3 text-sm last:border-b-0 hover:bg-muted/50"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="text-muted-foreground">
-                      {entry.date.toLocaleDateString("id-ID")}
-                    </span>
-                    <span className="max-w-48 truncate">{entry.memo || "—"}</span>
-                    <Badge variant="secondary">
-                      {dict.journal.sourceLabels[entry.sourceType] ?? entry.sourceType}
-                    </Badge>
-                  </div>
-                  <span className="font-medium">{formatIDR(total)}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
+        <Panel title={t.collectTitle} hint={t.collectHint} action={{ href: "/customers", label: t.seeAll }}>
+          {receivables.invoices.length > 0 ? (
+            <RowList
+              rows={receivables.invoices.slice(0, 7).map((i) => ({
+                key: i.saleId ?? `opening-${i.customerId}`,
+                title: i.customer,
+                sub: i.ref ?? t.openingBalance,
+                value: formatIDR(i.open),
+                valueSub: i.due ? dueText(i.days) : undefined,
+                valueTone: dueTone(i.days),
+                href: i.saleId ? `/sales/${i.saleId}` : `/customers/${i.customerId}`,
+              }))}
+            />
+          ) : (
+            <Empty done>{t.collectNone}</Empty>
+          )}
+        </Panel>
+        <Panel title={t.payTitle} hint={t.payHint} action={{ href: "/purchases", label: t.seeAll }}>
+          {payable.length > 0 ? (
+            <RowList
+              rows={payable.slice(0, 7).map((b) => ({
+                key: b.id,
+                title: b.name,
+                sub: b.kind,
+                value: formatIDR(b.open),
+                valueSub: dueText(b.days),
+                valueTone: dueTone(b.days),
+                href: b.href,
+              }))}
+            />
+          ) : (
+            <Empty done>{t.payNone}</Empty>
+          )}
+        </Panel>
       </div>
+
+      <Panel title={t.entriesTitle} hint={t.entriesHint} action={{ href: "/journal-entries", label: t.seeAll }}>
+        {entries.length > 0 ? (
+          <RowList
+            rows={entries.map((e) => ({
+              key: e.id,
+              title: e.memo || dict.journal.sourceLabels[e.sourceType] || e.sourceType,
+              sub: [
+                e.date.toLocaleDateString(dateLocale, { day: "numeric", month: "short", year: "numeric" }),
+                dict.journal.sourceLabels[e.sourceType] ?? e.sourceType,
+                fill(t.postedBy, { name: e.createdBy.name }),
+              ].join(" · "),
+              value: formatIDR(e.lines.reduce((s, l) => s + Number(l.debit), 0)),
+              href: `/journal-entries/${e.id}`,
+            }))}
+          />
+        ) : (
+          <Empty>{t.entriesNone}</Empty>
+        )}
+      </Panel>
     </div>
   );
 }

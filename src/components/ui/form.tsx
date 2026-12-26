@@ -7,13 +7,17 @@ import {
   FormProvider,
   useFormContext,
   useFormState,
+  type Control,
   type ControllerProps,
+  type ControllerRenderProps,
   type FieldPath,
   type FieldValues,
 } from "react-hook-form"
 
 import { cn } from "@/lib/utils"
+import { useI18n } from "@/components/i18n-provider"
 import { Label } from "@/components/ui/label"
+import { validationMessage } from "@/lib/i18n/validation"
 
 const Form = FormProvider
 
@@ -137,7 +141,8 @@ function FormDescription({ className, ...props }: React.ComponentProps<"p">) {
 
 function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
   const { error, formMessageId } = useFormField()
-  const body = error ? String(error?.message ?? "") : props.children
+  const { locale } = useI18n()
+  const body = error ? validationMessage(error.message, locale) : props.children
 
   if (!body) {
     return null
@@ -155,8 +160,44 @@ function FormMessage({ className, ...props }: React.ComponentProps<"p">) {
   )
 }
 
+/** A labelled input with its error message: what nearly every form row is made of. */
+function Field<
+  TFieldValues extends FieldValues,
+  TName extends FieldPath<TFieldValues>
+>({
+  control,
+  name,
+  label,
+  help,
+  className,
+  children,
+}: {
+  control: Control<TFieldValues>
+  name: TName
+  label: React.ReactNode
+  help?: React.ReactNode
+  className?: string
+  children: (field: ControllerRenderProps<TFieldValues, TName>) => React.ReactElement
+}) {
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem className={cn("content-start", className)}>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>{children(field)}</FormControl>
+          {help && <FormDescription className="text-xs">{help}</FormDescription>}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  )
+}
+
 export {
   useFormField,
+  Field,
   Form,
   FormItem,
   FormLabel,

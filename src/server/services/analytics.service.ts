@@ -1,262 +1,133 @@
 import { prisma } from "@/lib/prisma";
+import { dayDiff, monthsCovered } from "@/lib/dashboard-math";
+import { isCkd, sellableUnits, STOCK_SELECT } from "@/lib/stock";
+import {
+  listNetSales,
+  soldByProduct,
+  unitsUsed,
+  type NetSale,
+} from "@/server/services/net-sales.service";
 
-export type SalesmanPerformance = {
-  id: string;
-  name: string;
-  tokoCount: number;
-  invoices: number;
-  revenue: number;
-  cogs: number;
-  grossProfit: number;
-  marginPct: number;
-  target: number; // monthly target
-  attainmentPct: number | null; // revenue vs target (null when no target)
-};
+const marginPct = (profit: number, revenue: number) => (revenue > 0 ? (profit / revenue) * 100 : 0);
 
-export type CustomerRank = {
-  id: string;
-  name: string;
-  invoices: number;
-  revenue: number;
-  grossProfit: number;
-  marginPct: number;
-};
+/** Invoices sent, and what they earned after returns. */
+function figures(sales: NetSale[]) {
+  const revenue = sales.reduce((s, x) => s + x.revenue, 0);
+  const grossProfit = revenue - sales.reduce((s, x) => s + x.cost, 0);
+  return {
+    invoices: sales.filter((s) => s.kind === "sale").length,
+    revenue,
+    grossProfit,
+    marginPct: marginPct(grossProfit, revenue),
+  };
+}
 
-export type ProductMovement = {
-  id: string;
-  sku: string;
-  name: string;
-  unitsSold: number;
-  revenue: number;
-  cogs: number;
-  grossProfit: number;
-  marginPct: number;
-  onHand: number; // for a bike this is "buildable" from parts
-  daysOfStock: number | null; // null = infinite (nothing sold)
-  category: "FAST" | "NORMAL" | "SLOW" | "DEAD";
-};
+function groupBy<T>(rows: T[], keyOf: (row: T) => string | null) {
+  const groups = new Map<string | null, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return groups;
+}
 
+type Movement = "FAST" | "NORMAL" | "SLOW" | "DEAD";
 
-const dayMs = 86_400_000;
-const pct = (profit: number, revenue: number) => (revenue > 0 ? (profit / revenue) * 100 : 0);
+function movementOf(used: number, daysOfStock: number | null): Movement {
+  if (used <= 0 || daysOfStock === null) return "DEAD";
+  if (daysOfStock <= 30) return "FAST";
+  return daysOfStock > 90 ? "SLOW" : "NORMAL";
+}
 
-// All three analytics views over one date window. Each uses a bounded number of
-// queries (no per-row round trips) so it scales with data volume, not toko count.
-export async function getAnalytics(startDate: Date, endDate: Date) {
-  // Count inclusive calendar days, ignoring the time-of-day on each bound.
-  // (endDate is 23:59:59, so a raw diff + 1 would over-count a full month as 31.)
-  const startDay = Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-  const endDay = Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-  const periodDays = Math.max(1, Math.round((endDay - startDay) / dayMs) + 1);
-  const where = { date: { gte: startDate, lte: endDate } };
-
-  const [salesmen, sales, customerGroups, lineGroups, products, customers] = await Promise.all([
+/** Who sold, who bought, and which products move, over one range of days. */
+export async function getAnalytics(start: Date, end: Date) {
+  const periodDays = Math.max(1, dayDiff(start, end) + 1);
+  const [salesmen, sales] = await Promise.all([
     prisma.salesman.findMany({
       orderBy: { name: "asc" },
       include: { _count: { select: { customers: true } } },
     }),
-    // Sale totals tagged with the owning toko's salesman, for rep roll-ups.
-    prisma.sale.findMany({
-      where,
-      select: {
-        totalAmount: true,
-        totalCOGS: true,
-        salesmanId: true,
-        customer: { select: { salesmanId: true } },
-      },
-    }),
-    prisma.sale.groupBy({
-      by: ["customerId"],
-      where,
-      _sum: { totalAmount: true, totalCOGS: true },
-      _count: true,
-    }),
-    prisma.saleLine.groupBy({
-      by: ["productId"],
-      where: { sale: where },
-      _sum: { quantity: true, lineTotal: true, lineCOGS: true },
-    }),
-    // All active products with the relationships needed to tell spareparts,
-    // finished bikes, and bike components apart and to roll component usage up
-    // from bike sales.
-    prisma.product.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        sku: true,
-        name: true,
-        quantityOnHand: true,
-        unitCost: true,
-        category: true,
-        components: {
-          select: {
-            quantity: true,
-            component: { select: { id: true, quantityOnHand: true, unitCost: true } },
-          },
-        },
-        usedInBikes: { select: { bikeId: true, quantity: true } },
-      },
-    }),
-    prisma.customer.findMany({ select: { id: true, name: true } }),
+    listNetSales({ start, end }),
   ]);
 
-  // --- Salesman performance ---
-  const bySalesman = new Map<string, { revenue: number; cogs: number; invoices: number }>();
-  for (const s of sales) {
-    // Credit the salesman recorded on the sale; fall back to the toko's rep
-    // for sales entered before per-sale attribution existed.
-    const key = s.salesmanId ?? s.customer.salesmanId;
-    if (!key) continue;
-    const agg = bySalesman.get(key) ?? { revenue: 0, cogs: 0, invoices: 0 };
-    agg.revenue += Number(s.totalAmount);
-    agg.cogs += Number(s.totalCOGS);
-    agg.invoices += 1;
-    bySalesman.set(key, agg);
-  }
-  const salesmanPerformance: SalesmanPerformance[] = salesmen
+  // ── Salesmen ──
+  const bySalesman = groupBy(sales, (s) => s.salesmanId);
+  const months = monthsCovered(start, end);
+  const salesmanPerformance = salesmen
+    .filter((m) => m.isActive || bySalesman.has(m.id))
     .map((m) => {
-      const agg = bySalesman.get(m.id) ?? { revenue: 0, cogs: 0, invoices: 0 };
-      const grossProfit = agg.revenue - agg.cogs;
-      const target = Number(m.monthlyTarget);
-      // Scale a monthly target to the selected window length (pace vs target).
-      const scaledTarget = target > 0 ? (target * periodDays) / 30 : 0;
+      const sold = figures(bySalesman.get(m.id) ?? []);
+      // The part of the monthly target that belongs to the days looked at.
+      const target = Number(m.monthlyTarget) * months;
       return {
         id: m.id,
         name: m.name,
         tokoCount: m._count.customers,
-        invoices: agg.invoices,
-        revenue: agg.revenue,
-        cogs: agg.cogs,
-        grossProfit,
-        marginPct: pct(grossProfit, agg.revenue),
-        target: scaledTarget,
-        attainmentPct: scaledTarget > 0 ? (agg.revenue / scaledTarget) * 100 : null,
+        ...sold,
+        target,
+        attainmentPct: target > 0 ? (sold.revenue / target) * 100 : null,
       };
     })
     .sort((a, b) => b.revenue - a.revenue);
 
-  // --- Top toko (customer ranking) ---
-  const nameById = new Map(customers.map((c) => [c.id, c.name]));
-  const topCustomers: CustomerRank[] = customerGroups
-    .map((g) => {
-      const revenue = Number(g._sum.totalAmount ?? 0);
-      const cogs = Number(g._sum.totalCOGS ?? 0);
-      const grossProfit = revenue - cogs;
-      return {
-        id: g.customerId,
-        name: nameById.get(g.customerId) ?? "—",
-        invoices: g._count,
-        revenue,
-        grossProfit,
-        marginPct: pct(grossProfit, revenue),
-      };
-    })
+  // ── Toko ──
+  const topCustomers = [...groupBy(sales, (s) => s.customer.id).values()]
+    .map((rows) => ({ ...rows[0].customer, ...figures(rows) }))
     .sort((a, b) => b.revenue - a.revenue);
 
-  // --- Product movement / margin ---
-  const soldByProduct = new Map<
-    string,
-    { units: number; revenue: number; cogs: number }
-  >();
-  for (const g of lineGroups) {
-    soldByProduct.set(g.productId, {
-      units: Number(g._sum.quantity ?? 0),
-      revenue: Number(g._sum.lineTotal ?? 0),
-      cogs: Number(g._sum.lineCOGS ?? 0),
-    });
-  }
-  // Classify every active product.
-  const bikes = products.filter((p) => p.components.length > 0);
-  const spareparts = products.filter(
-    (p) => p.components.length === 0 && p.usedInBikes.length === 0
-  );
-
-  const movementCategory = (
-    unitsSold: number,
-    daysOfStock: number | null
-  ): ProductMovement["category"] => {
-    if (unitsSold <= 0) return "DEAD";
-    if (daysOfStock !== null && daysOfStock <= 30) return "FAST";
-    if (daysOfStock !== null && daysOfStock > 90) return "SLOW";
-    return "NORMAL";
-  };
-
-  // --- Sparepart movement (standalone stock-carrying items) ---
-  const sparepartMovement: ProductMovement[] = spareparts
+  // ── Products ──
+  const [sold, used, products] = [
+    soldByProduct(sales),
+    await unitsUsed(sales, { start, end }),
+    await prisma.product.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, sku: true, name: true, isActive: true, ...STOCK_SELECT },
+    }),
+  ];
+  const movement = products
     .map((p) => {
-      const sold = soldByProduct.get(p.id) ?? { units: 0, revenue: 0, cogs: 0 };
-      const onHand = Number(p.quantityOnHand);
-      const grossProfit = sold.revenue - sold.cogs;
-      const dailyRate = sold.units / periodDays;
-      const daysOfStock = dailyRate > 0 ? onHand / dailyRate : null;
+      const { quantity, revenue, cost } = sold.get(p.id) ?? { quantity: 0, revenue: 0, cost: 0 };
+      const ckd = isCkd(p);
+      // A CKD bike has no stock of its own: what counts is how many can be built.
+      const onHand = ckd ? sellableUnits(p) : Number(p.quantityOnHand);
+      // A part that goes into bikes is moving too, even if it is never sold loose.
+      const out = ckd ? quantity : (used.get(p.id) ?? 0);
+      const daysOfStock = out > 0 ? Math.max(0, onHand) / (out / periodDays) : null;
       return {
         id: p.id,
         sku: p.sku,
         name: p.name,
-        unitsSold: sold.units,
-        revenue: sold.revenue,
-        cogs: sold.cogs,
-        grossProfit,
-        marginPct: pct(grossProfit, sold.revenue),
+        isActive: p.isActive,
+        isBike: p.components.length > 0,
+        ckd,
+        unitsSold: quantity,
+        used: out,
+        revenue,
+        marginPct: marginPct(revenue - cost, revenue),
         onHand,
         daysOfStock,
-        category: movementCategory(sold.units, daysOfStock),
+        category: movementOf(out, daysOfStock),
       };
     })
+    // Leave out what was not sold and is not lying around either: parts that only
+    // go into bikes, and products that are out of stock.
+    .filter(
+      (p) =>
+        p.unitsSold !== 0 || p.revenue !== 0 || (p.isActive && p.used <= 0 && p.onHand > 0)
+    )
     .sort((a, b) => b.revenue - a.revenue);
-
-  // --- Bicycle movement (finished bikes — "on hand" is buildable from parts) ---
-  const bicycleMovement: ProductMovement[] = bikes
-    .map((p) => {
-      const sold = soldByProduct.get(p.id) ?? { units: 0, revenue: 0, cogs: 0 };
-      const buildable = p.components.length
-        ? Math.floor(
-            Math.min(
-              ...p.components.map((c) =>
-                Number(c.quantity) > 0
-                  ? Number(c.component.quantityOnHand) / Number(c.quantity)
-                  : 0
-              )
-            )
-          )
-        : 0;
-      const grossProfit = sold.revenue - sold.cogs;
-      const dailyRate = sold.units / periodDays;
-      const daysOfStock = dailyRate > 0 ? buildable / dailyRate : null;
-      return {
-        id: p.id,
-        sku: p.sku,
-        name: p.name,
-        unitsSold: sold.units,
-        revenue: sold.revenue,
-        cogs: sold.cogs,
-        grossProfit,
-        marginPct: pct(grossProfit, sold.revenue),
-        onHand: buildable,
-        daysOfStock,
-        category: movementCategory(sold.units, daysOfStock),
-      };
-    })
-    .sort((a, b) => b.revenue - a.revenue);
-
-  const totalRevenue = topCustomers.reduce((s, c) => s + c.revenue, 0);
-  const totalProfit = topCustomers.reduce((s, c) => s + c.grossProfit, 0);
-  const deadStockCount =
-    sparepartMovement.filter((p) => p.category === "DEAD").length +
-    bicycleMovement.filter((p) => p.category === "DEAD").length;
 
   return {
-    periodDays,
     salesmanPerformance,
+    /** Sales that count for no salesman, so that the table adds up to the total. */
+    noSalesman: figures(bySalesman.get(null) ?? []),
     topCustomers,
-    sparepartMovement,
-    bicycleMovement,
+    sparepartMovement: movement.filter((p) => !p.isBike),
+    bicycleMovement: movement.filter((p) => p.isBike),
     totals: {
-      revenue: totalRevenue,
-      grossProfit: totalProfit,
-      marginPct: pct(totalProfit, totalRevenue),
-      invoices: topCustomers.reduce((s, c) => s + c.invoices, 0),
-      deadStockCount,
+      ...figures(sales),
+      // The parts of an unsold CKD bike are counted themselves.
+      deadStockCount: movement.filter((p) => p.category === "DEAD" && !p.ckd && p.onHand > 0).length,
     },
   };
 }

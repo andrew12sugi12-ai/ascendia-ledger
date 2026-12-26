@@ -1,13 +1,9 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { getDict } from "@/lib/i18n/server";
-import { getJournalEntry } from "@/server/services/journal.service";
 import { auth } from "@/auth";
-import { deleteJournalEntryAction } from "@/server/actions/admin.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
-import { LinkButton } from "@/components/ui/link-button";
-import { formatIDR } from "@/lib/currency";
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
   TableBody,
@@ -17,64 +13,119 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import type { Dict } from "@/lib/i18n/dictionaries";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { businessDay } from "@/lib/report-dates";
+import { deleteJournalEntryAction } from "@/server/actions/journal.actions";
+import {
+  getJournalEntry,
+  getJournalOrigin,
+  type JournalOrigin,
+} from "@/server/services/journal.service";
+
+/** What an automatic entry belongs to, and the page to change it on. */
+function originLink(origin: JournalOrigin, date: Date, t: Dict["journal"]): [string, string?] {
+  switch (origin.kind) {
+    case "purchase":
+      return [t.originPurchase, `/purchases/${origin.pageId}`];
+    case "landedCost":
+      return [t.originLandedCost, `/purchases/${origin.pageId}`];
+    case "sale":
+      return [t.originSale, `/sales/${origin.pageId}`];
+    case "return":
+      return [t.originReturn, `/returns/${origin.pageId}`];
+    case "payment":
+      return [t.originPayment, `/payments?q=${origin.pageId}`];
+    case "loan":
+    case "loanPayment":
+      return [t.originLoan, `/liabilities/loans/${origin.pageId}`];
+    case "payroll":
+      return [t.originPayroll, `/liabilities/payroll/${origin.pageId}`];
+    case "asset":
+    case "depreciation":
+      return [t.originAsset, `/assets/${origin.pageId}`];
+    case "assembly":
+      return [t.originAssembly, "/warehouse/assembly"];
+    case "claim":
+      return [t.originClaim, `/expenses?month=${businessDay(date).slice(0, 7)}`];
+    case "rebate":
+      return [t.originRebate, "/customers"];
+    case "adjustment":
+      return [t.originAdjustment];
+    case "opening":
+      return [t.originOpening];
+    case "free":
+      return [""];
+  }
+}
 
 export default async function JournalEntryDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const dict = await getDict();
-  const session = await auth();
-  const { id } = await params;
+  const [dict, session, { id }] = await Promise.all([getDict(), auth(), params]);
+  const t = dict.journal;
   const entry = await getJournalEntry(id);
   if (!entry) notFound();
 
-  // Manual & expense entries are editable by everyone; deletable by admins only.
-  const isEditable =
-    (entry.sourceType === "MANUAL" || entry.sourceType === "EXPENSE") &&
-    !entry.purchase &&
-    !entry.saleRevenue &&
-    !entry.saleCOGS;
-  const isDeletable = session?.user.role === "ADMIN" && isEditable;
-
-  const totalDebit = entry.lines.reduce((sum, l) => sum + Number(l.debit), 0);
-  const totalCredit = entry.lines.reduce((sum, l) => sum + Number(l.credit), 0);
+  const origin = await getJournalOrigin(entry);
+  const [originLabel, originHref] = originLink(origin, entry.date, t);
+  const date = entry.date.toLocaleDateString("id-ID");
+  const total = (side: "debit" | "credit") =>
+    entry.lines.reduce((sum, l) => sum + Number(l[side]), 0);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{dict.journal.entryTitle}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{t.entryTitle}</h1>
           <p className="text-sm text-muted-foreground">
-            {entry.date.toLocaleDateString("id-ID")} · {entry.memo || dict.journal.noMemo}
+            {date} · {entry.memo || t.noMemo}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <Badge variant="secondary">{dict.journal.sourceLabels[entry.sourceType] ?? entry.sourceType}</Badge>
-          {isEditable && (
-            <LinkButton href={`/journal-entries/${entry.id}/edit`} variant="outline" size="sm">
+        <div className="flex shrink-0 items-center gap-2">
+          <Badge variant="secondary">{t.sourceLabels[entry.sourceType]}</Badge>
+          {origin.kind === "free" && (
+            <LinkButton href={`/journal-entries/${id}/edit`} variant="outline" size="sm">
               {dict.common.edit}
             </LinkButton>
           )}
-          {isDeletable && (
+          {origin.kind === "free" && session?.user.role === "ADMIN" && (
             <ConfirmDeleteButton
-              action={deleteJournalEntryAction.bind(null, entry.id)}
-              description={`${dict.journal.entryTitle}: ${entry.memo ?? entry.id} — ${entry.date.toLocaleDateString("id-ID")}`}
+              action={deleteJournalEntryAction.bind(null, id)}
+              description={`${entry.memo || t.entryTitle} — ${date}`}
               redirectTo="/journal-entries"
             />
           )}
         </div>
       </div>
 
+      {origin.kind !== "free" && (
+        <p className="rounded-md border bg-muted/30 px-4 py-3 text-sm">
+          <span className="text-muted-foreground">{t.automatic}</span>{" "}
+          {originHref ? (
+            <Link href={originHref} className="font-medium underline">
+              {originLabel}
+            </Link>
+          ) : (
+            originLabel
+          )}
+        </p>
+      )}
       {entry.reference && (
-        <p className="text-sm text-muted-foreground">{dict.common.reference}: {entry.reference}</p>
+        <p className="text-sm text-muted-foreground">
+          {dict.common.reference}: {entry.reference}
+        </p>
       )}
 
       <Table>
         <TableHeader>
           <TableRow>
             <TableHead>{dict.common.account}</TableHead>
-            <TableHead>{dict.common.description}</TableHead>
+            <TableHead className="hidden md:table-cell">{dict.common.description}</TableHead>
             <TableHead className="text-right">{dict.common.debit}</TableHead>
             <TableHead className="text-right">{dict.common.credit}</TableHead>
           </TableRow>
@@ -82,57 +133,47 @@ export default async function JournalEntryDetailPage({
         <TableBody>
           {entry.lines.map((line) => (
             <TableRow key={line.id}>
-              <TableCell>
+              <TableCell className="whitespace-normal">
                 {line.account.code} — {line.account.name}
+                {line.description && (
+                  <p className="text-xs text-muted-foreground md:hidden">{line.description}</p>
+                )}
               </TableCell>
-              <TableCell className="text-muted-foreground">{line.description || "—"}</TableCell>
-              <TableCell className="text-right">
+              <TableCell className="hidden whitespace-normal text-muted-foreground md:table-cell">
+                {line.description || "—"}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
                 {Number(line.debit) > 0 ? formatIDR(line.debit) : ""}
               </TableCell>
-              <TableCell className="text-right">
+              <TableCell className="text-right tabular-nums">
                 {Number(line.credit) > 0 ? formatIDR(line.credit) : ""}
               </TableCell>
             </TableRow>
           ))}
+          {entry.lines.length === 0 && (
+            <TableRow>
+              <TableCell colSpan={4} className="text-muted-foreground">
+                {t.noLines}
+              </TableCell>
+            </TableRow>
+          )}
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={2}>{dict.common.total}</TableCell>
-            <TableCell className="text-right">{formatIDR(totalDebit)}</TableCell>
-            <TableCell className="text-right">{formatIDR(totalCredit)}</TableCell>
+            <TableCell>{dict.common.total}</TableCell>
+            <TableCell className="hidden md:table-cell" />
+            <TableCell className="text-right tabular-nums">{formatIDR(total("debit"))}</TableCell>
+            <TableCell className="text-right tabular-nums">{formatIDR(total("credit"))}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
 
       <p className="text-sm text-muted-foreground">
-        {dict.journal.createdByOn
-          .replace("{name}", entry.createdBy.name)
-          .replace("{date}", entry.createdAt.toLocaleString("id-ID"))}
+        {fill(t.createdByOn, {
+          name: entry.createdBy.name,
+          date: entry.createdAt.toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+        })}
       </p>
-
-      {entry.purchase && (
-        <p className="text-sm">
-          <Link href={`/purchases/${entry.purchase.id}`} className="underline">
-            {dict.journal.linkedToPurchase}
-          </Link>
-        </p>
-      )}
-      {entry.saleRevenue && (
-        <p className="text-sm">
-          <Link href={`/sales/${entry.saleRevenue.id}`} className="underline">
-            {dict.journal.linkedToSale}
-          </Link>{" "}
-          ({dict.journal.revenue})
-        </p>
-      )}
-      {entry.saleCOGS && (
-        <p className="text-sm">
-          <Link href={`/sales/${entry.saleCOGS.id}`} className="underline">
-            {dict.journal.linkedToSale}
-          </Link>{" "}
-          ({dict.journal.cogs})
-        </p>
-      )}
     </div>
   );
 }

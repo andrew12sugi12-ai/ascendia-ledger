@@ -26,7 +26,6 @@ import {
   KeyRound,
   RotateCcw,
   ShieldCheck,
-  Warehouse,
   Truck,
   PackageCheck,
   Boxes,
@@ -39,21 +38,35 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
+import type { Role } from "@/generated/prisma";
 
-export type NavLink = { href: string; label: string; icon: LucideIcon };
+export type NavLink = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Another part of the app that belongs under this link. */
+  also?: string;
+};
 export type NavSection = { label: string; links: NavLink[] };
+
+/**
+ * The link of the page that is open: the most specific one, so that /salesman isn't
+ * also marked on /salesman/customers.
+ */
+export function activeLink(sections: NavSection[], pathname: string): NavLink | undefined {
+  const under = (href?: string) =>
+    href !== undefined && (pathname === href || pathname.startsWith(`${href}/`));
+  return sections
+    .flatMap((section) => section.links)
+    .filter(({ href, also }) => under(href) || under(also))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+}
 
 /**
  * The navigation sections for the current role, shared by the desktop sidebar
  * and the mobile drawer so both stay in sync.
  */
-export function useNavSections({
-  isAdmin,
-  role,
-}: {
-  isAdmin: boolean;
-  role: string;
-}): NavSection[] {
+export function useNavSections(role: Role | undefined): NavSection[] {
   const { dict } = useI18n();
   const t = dict.nav;
 
@@ -64,7 +77,7 @@ export function useNavSections({
       {
         label: t.warehouse,
         links: [
-          { href: "/warehouse", label: t.warehouseHome, icon: Warehouse },
+          { href: "/warehouse", label: t.warehouseHome, icon: LayoutDashboard },
           { href: "/warehouse/receiving", label: t.receiving, icon: PackageCheck },
           { href: "/warehouse/assembly", label: dict.assembly.title, icon: Hammer },
           { href: "/warehouse/deliveries", label: t.deliveries, icon: Truck },
@@ -86,7 +99,8 @@ export function useNavSections({
       {
         label: t.sales,
         links: [
-          { href: "/salesman", label: t.salesmanHome, icon: Receipt },
+          { href: "/salesman", label: t.salesmanHome, icon: LayoutDashboard },
+          { href: "/salesman/orders", label: t.newOrder, icon: Receipt },
           { href: "/salesman/customers", label: dict.myToko.title, icon: Users },
           { href: "/salesman/stock", label: t.stockCatalog, icon: Boxes },
           { href: "/salesman/expenses", label: dict.expenseReq.title, icon: Wallet },
@@ -138,7 +152,12 @@ export function useNavSections({
       label: t.liabilities,
       links: [
         { href: "/liabilities/loans", label: t.loans, icon: Landmark },
-        { href: "/liabilities/payroll", label: t.payroll, icon: HandCoins },
+        {
+          href: "/liabilities/payroll",
+          label: t.payroll,
+          icon: HandCoins,
+          also: "/liabilities/employees",
+        },
       ],
     },
     {
@@ -156,7 +175,14 @@ export function useNavSections({
         { href: "/reports/analytics", label: t.analytics, icon: BarChart3 },
         // Monthly reports are hidden from bookkeepers (also blocked at the route).
         ...(role !== "BOOKKEEPER"
-          ? [{ href: "/reports/monthly", label: t.monthlyReports, icon: CalendarRange }]
+          ? [
+              {
+                href: "/reports/monthly",
+                label: t.monthlyReports,
+                icon: CalendarRange,
+                also: "/reports/performance",
+              },
+            ]
           : []),
         { href: "/reports/trial-balance", label: t.trialBalance, icon: Scale },
         { href: "/reports/income-statement", label: t.incomeStatement, icon: TrendingUp },
@@ -171,7 +197,7 @@ export function useNavSections({
       label: t.account,
       links: [{ href: "/security", label: t.security, icon: ShieldCheck }],
     },
-    ...(isAdmin
+    ...(role === "ADMIN"
       ? [
           {
             label: t.admin,

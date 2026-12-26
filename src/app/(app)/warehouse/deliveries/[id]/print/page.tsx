@@ -37,7 +37,7 @@ export default async function SuratJalanPrintPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-2 text-sm print:p-0">
-      <div className="flex justify-end gap-2 print:hidden">
+      <div className="flex flex-wrap justify-end gap-2 print:hidden">
         <LinkButton href={`/warehouse/deliveries/${id}/form`} variant="outline">
           {dict.reports.formVersion}
         </LinkButton>

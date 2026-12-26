@@ -1,11 +1,17 @@
 import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
-import { createJournalEntry } from "@/server/services/journal.service";
+import { businessToday } from "@/lib/report-dates";
+import { isCkd, sellableUnits, STOCK_SELECT } from "@/lib/stock";
 import type { ProductInput } from "@/lib/validation/product";
+import { UserError } from "@/server/errors";
+import { logAudit } from "@/server/services/audit.service";
+import { postIfWorth } from "@/server/services/journal.service";
+import { lockRow } from "@/server/services/locks";
+import { postingAccounts } from "@/server/services/posting-accounts";
+import { openStock, round2, saveStock } from "@/server/services/stock.service";
 
-const INVENTORY_ACCOUNT_CODE = "1200";
-const OWNERS_EQUITY_ACCOUNT_CODE = "3000";
-const ADJUSTMENT_ACCOUNT_CODE = "6890";
+type Tx = Prisma.TransactionClient;
+const D = Prisma.Decimal;
 
 export async function listProducts() {
   return prisma.product.findMany({
@@ -17,26 +23,26 @@ export async function listProducts() {
   });
 }
 
-export async function listActiveProducts() {
-  return prisma.product.findMany({
-    where: { isActive: true },
-    orderBy: [{ category: "asc" }, { sku: "asc" }],
-  });
-}
-
 // For the SALES picker: everything that can be put on an invoice — spare parts
 // and finished bikes — but NOT bike components (they're never sold on their own).
-export async function listSellableProducts() {
-  return prisma.product.findMany({
-    where: { isActive: true, usedInBikes: { none: {} } },
+// `alsoIds` keeps products that are on an invoice being edited, whatever they are now.
+export async function listSellableProducts(alsoIds: string[] = []) {
+  const products = await prisma.product.findMany({
+    where: { OR: [{ isActive: true, usedInBikes: { none: {} } }, { id: { in: alsoIds } }] },
     orderBy: [{ category: "asc" }, { sku: "asc" }],
-    include: { components: { include: { component: true } } },
+    select: { id: true, sku: true, name: true, unitPrice: true, ...STOCK_SELECT },
   });
+  return products.map((p) => ({
+    id: p.id,
+    sku: p.sku,
+    name: p.name,
+    unitPrice: Number(p.unitPrice),
+    available: sellableUnits(p),
+  }));
 }
 
-// Read-only stock view for SALESMAN: what we currently have available to sell,
-// with the selling price (no cost / valuation). `available` = on-hand − reserved,
-// from the same product.quantityOnHand field the warehouse and bookkeeper use.
+// Read-only stock view for SALESMAN: what can still be sold, by the same rule the
+// order form uses. No price, no cost.
 export async function listSalesmanStock(search?: string) {
   const q = search?.trim();
   const products = await prisma.product.findMany({
@@ -52,43 +58,36 @@ export async function listSalesmanStock(search?: string) {
         : {}),
     },
     orderBy: [{ category: "asc" }, { sku: "asc" }],
-    select: {
-      id: true,
-      sku: true,
-      name: true,
-      category: true,
-      quantityOnHand: true,
-      reservedQty: true,
-      unitPrice: true,
-    },
+    select: { id: true, sku: true, name: true, category: true, ...STOCK_SELECT },
   });
   return products.map((p) => ({
     id: p.id,
     sku: p.sku,
     name: p.name,
     category: p.category,
-    available: Number(p.quantityOnHand) - Number(p.reservedQty),
-    unitPrice: Number(p.unitPrice),
+    available: sellableUnits(p),
   }));
 }
 
 // For the PURCHASE picker: everything that carries its own stock — spare parts
 // and bike components — but NOT bikes (bikes are assembled, never bought).
-export async function listStockableProducts() {
+export async function listStockableProducts(alsoIds: string[] = []) {
   return prisma.product.findMany({
-    where: { isActive: true, components: { none: {} } },
+    where: { OR: [{ isActive: true, components: { none: {} } }, { id: { in: alsoIds } }] },
     orderBy: [{ category: "asc" }, { sku: "asc" }],
   });
 }
 
 // Candidate parts that can be added to a bike's bill of materials: any active
 // product that is not itself a bike (no nesting), excluding the bike being edited.
-export async function listComponentCandidates(excludeProductId?: string) {
+// `alsoIds` keeps the parts it already has, whatever they are now.
+export async function listComponentCandidates(excludeProductId?: string, alsoIds: string[] = []) {
   return prisma.product.findMany({
     where: {
-      isActive: true,
-      components: { none: {} },
-      ...(excludeProductId ? { id: { not: excludeProductId } } : {}),
+      OR: [
+        { isActive: true, components: { none: {} }, id: { not: excludeProductId } },
+        { id: { in: alsoIds } },
+      ],
     },
     orderBy: [{ category: "asc" }, { sku: "asc" }],
   });
@@ -101,180 +100,204 @@ export async function getProduct(id: string) {
   });
 }
 
-export async function createProduct(input: ProductInput, createdById: string) {
-  const components = input.components ?? [];
-  const isBike = components.length > 0;
-  const assembled = input.assembled ?? false;
-  // A legacy CKD bike (BOM, not assembled) carries no stock of its own — its
-  // value lives in its components. An assembled (make-to-stock) bike DOES carry
-  // its own stock, grown by Perakitan builds, so opening stock is allowed.
-  const virtualBike = isBike && !assembled;
-  const openingQty = virtualBike ? 0 : input.openingQuantity ?? 0;
-  const openingCost = virtualBike ? 0 : input.openingUnitCost ?? 0;
-  const openingValue = openingQty * openingCost;
+/** A bike's parts must be plain products: a part that is itself a bike has no stock. */
+async function assertPlainParts(tx: Tx, componentIds: string[], bikeId?: string) {
+  const bikes = await tx.product.findFirst({
+    where: { id: { in: componentIds }, OR: [{ components: { some: {} } }, { id: bikeId ?? "" }] },
+    select: { name: true },
+  });
+  if (bikes) {
+    throw new UserError(
+      `${bikes.name} has a parts list of its own, so it can't be a part of this bike.`,
+      `${bikes.name} punya daftar komponen sendiri, jadi tidak bisa menjadi komponen sepeda ini.`
+    );
+  }
+}
+
+const productData = (input: ProductInput) => ({
+  sku: input.sku.trim(),
+  name: input.name.trim(),
+  description: input.description,
+  category: input.category,
+  unitPrice: input.unitPrice ?? 0,
+  isActive: input.isActive,
+  assembled: input.assembled ?? false,
+  assemblyCommission: input.assemblyCommission ?? 0,
+});
+
+const partRows = (input: ProductInput) =>
+  (input.components ?? []).map((c) => ({ componentId: c.componentId, quantity: c.quantity }));
+
+export async function createProduct(input: ProductInput, userId: string) {
+  const parts = partRows(input);
+  // A CKD bike has no stock of its own; its value lives in its parts.
+  const ckd = isCkd({ assembled: input.assembled, components: parts });
+  const openingQty = new D(ckd ? 0 : input.openingQuantity ?? 0);
+  const openingCost = new D(ckd ? 0 : input.openingUnitCost ?? 0);
 
   return prisma.$transaction(async (tx) => {
+    await assertPlainParts(
+      tx,
+      parts.map((p) => p.componentId)
+    );
     const product = await tx.product.create({
       data: {
-        sku: input.sku,
-        name: input.name,
-        description: input.description,
-        category: input.category,
-        unitPrice: input.unitPrice ?? 0,
-        isActive: input.isActive,
-        assembled,
-        assemblyCommission: new Prisma.Decimal(input.assemblyCommission ?? 0),
-        quantityOnHand: new Prisma.Decimal(openingQty),
-        unitCost: new Prisma.Decimal(openingCost),
-        components: {
-          create: components.map((c) => ({
-            componentId: c.componentId,
-            quantity: new Prisma.Decimal(c.quantity),
-          })),
-        },
+        ...productData(input),
+        quantityOnHand: openingQty,
+        unitCost: openingCost,
+        components: { create: parts },
       },
     });
 
     // Opening stock has value: post Dr Inventory / Cr Owner's Equity so the
     // ledger's Inventory account stays in sync with product records.
-    if (openingValue > 0) {
-      const [inventoryAccount, equityAccount] = await Promise.all([
-        tx.account.findUnique({ where: { code: INVENTORY_ACCOUNT_CODE } }),
-        tx.account.findUnique({ where: { code: OWNERS_EQUITY_ACCOUNT_CODE } }),
-      ]);
-      if (!inventoryAccount || !equityAccount) {
-        throw new Error("Inventory (1200) or Owner's Equity (3000) account is not configured");
-      }
-
-      await createJournalEntry(
-        {
-          date: new Date(),
-          memo: `Opening stock — ${input.sku}`,
-          sourceType: JournalSourceType.MANUAL,
-          createdById,
-          lines: [
-            { accountId: inventoryAccount.id, debit: openingValue, credit: 0 },
-            { accountId: equityAccount.id, debit: 0, credit: openingValue },
-          ],
-        },
-        tx
-      );
-    }
-
+    const value = round2(product.quantityOnHand.times(product.unitCost)).toNumber();
+    const account = await postingAccounts(tx);
+    await postIfWorth(
+      {
+        date: businessToday(),
+        memo: `Opening stock — ${product.sku}`,
+        sourceType: JournalSourceType.MANUAL,
+        createdById: userId,
+        lines: [
+          { accountId: account("inventory"), debit: value, credit: 0 },
+          { accountId: account("equity"), debit: 0, credit: value },
+        ],
+      },
+      tx
+    );
     return product;
   });
 }
 
+const recipeKey = (assembled: boolean, parts: { componentId: string; quantity: unknown }[]) =>
+  assembled || parts.length === 0
+    ? "own stock"
+    : parts
+        .map((p) => `${p.componentId}:${Number(p.quantity)}`)
+        .sort()
+        .join();
+
 export async function updateProduct(id: string, input: ProductInput) {
-  const components = input.components ?? [];
+  const parts = partRows(input);
   return prisma.$transaction(async (tx) => {
-    // Replace the bill of materials wholesale (simplest correct approach).
+    await lockRow(tx, "Product", id);
+    const before = await tx.product.findUniqueOrThrow({
+      where: { id },
+      include: {
+        components: true,
+        _count: {
+          select: {
+            usedInBikes: true,
+            saleLines: { where: { sale: { status: "PENDING" } } },
+          },
+        },
+      },
+    });
+    const recipe = recipeKey(input.assembled ?? false, parts);
+    if (recipe !== recipeKey(before.assembled, before.components)) {
+      // Waiting orders hold a reservation made with the old recipe.
+      if (before._count.saleLines > 0) {
+        throw new UserError(
+          "Orders for this product are waiting for approval. Approve or reject them first, then change its parts.",
+          "Masih ada order produk ini yang menunggu persetujuan. Setujui atau tolak dulu, baru ubah komponennya."
+        );
+      }
+      if (recipe !== "own stock" && before.quantityOnHand.greaterThan(0)) {
+        throw new UserError(
+          `There are still ${before.quantityOnHand} finished units in stock. A CKD bike is sold as its parts, so they could no longer be sold. Keep "assembled in advance", or bring the stock to 0 first.`,
+          `Masih ada ${before.quantityOnHand} unit jadi di stok. Sepeda CKD dijual dari komponennya, jadi unit itu tidak akan bisa dijual lagi. Tetap pilih "dirakit dulu", atau habiskan stoknya dulu.`
+        );
+      }
+    }
+    if (parts.length > 0) {
+      if (before._count.usedInBikes > 0) {
+        throw new UserError(
+          "This product is a part of another bike, so it can't have a parts list of its own.",
+          "Produk ini adalah komponen sepeda lain, jadi tidak bisa punya daftar komponen sendiri."
+        );
+      }
+      await assertPlainParts(
+        tx,
+        parts.map((p) => p.componentId),
+        id
+      );
+    }
     await tx.productComponent.deleteMany({ where: { bikeId: id } });
     return tx.product.update({
       where: { id },
-      data: {
-        sku: input.sku,
-        name: input.name,
-        description: input.description,
-        category: input.category,
-        unitPrice: input.unitPrice ?? 0,
-        isActive: input.isActive,
-        assembled: input.assembled ?? false,
-        assemblyCommission: new Prisma.Decimal(input.assemblyCommission ?? 0),
-        components: {
-          create: components.map((c) => ({
-            componentId: c.componentId,
-            quantity: new Prisma.Decimal(c.quantity),
-          })),
-        },
-      },
+      data: { ...productData(input), components: { create: parts } },
     });
   });
 }
 
 // Permanently remove a product. Refuses when deleting would corrupt the books:
-// a product with any purchase/sale/return history is kept (use Inactive), and a
-// part still used in a bike must be detached first. A finished bike's own
-// bill-of-materials rows are cleared as part of the delete.
+// a product with any history is kept (use Inactive), and a part still used in a
+// bike must be detached first.
 //
-// If the product still carries stock, that inventory value is sitting in the
-// Inventory ledger (1200). Deleting the product without unwinding it would leave
-// 1200 overstated on the Neraca/Trial Balance with no product behind it. A
-// deletable product never has purchases/sales (those are blocked below), so its
-// stock can only come from opening stock — which was posted Dr Persediaan 1200 /
-// Cr Modal 3000. Deleting is therefore a REVERSAL of that opening entry
-// (Dr Modal 3000 / Cr Persediaan 1200), NOT a business loss: it must not hit the
-// income statement.
-export async function deleteProduct(id: string, createdById?: string) {
+// If the product still carries stock, that value is sitting in Persediaan (1200).
+// A deletable product never has purchases or sales, so its stock can only come
+// from opening stock, posted Dr Persediaan / Cr Modal. Deleting it is therefore a
+// REVERSAL of that opening entry (Dr Modal / Cr Persediaan), NOT a business loss:
+// it must not hit the income statement.
+export async function deleteProduct(id: string, userId: string) {
   return prisma.$transaction(async (tx) => {
-    const product = await tx.product.findUnique({
+    await lockRow(tx, "Product", id);
+    const product = await tx.product.findUniqueOrThrow({
       where: { id },
-      select: {
-        id: true,
-        sku: true,
-        quantityOnHand: true,
-        unitCost: true,
+      include: {
         _count: {
           select: {
             purchaseLines: true,
             saleLines: true,
             salesReturnLines: true,
+            assembliesAsBike: true,
+            assemblyConsumption: true,
             usedInBikes: true,
           },
         },
       },
     });
-    if (!product) throw new Error("Product not found");
-
-    const { purchaseLines, saleLines, salesReturnLines, usedInBikes } = product._count;
-    if (purchaseLines + saleLines + salesReturnLines > 0) {
-      throw new Error("DELETE_BLOCKED_HISTORY");
+    const { usedInBikes, ...history } = product._count;
+    if (Object.values(history).some((n) => n > 0)) {
+      throw new UserError(
+        "This product has purchases, sales or assemblies on record, so it can't be deleted. Set it to Inactive instead.",
+        "Produk ini sudah punya riwayat pembelian, penjualan, atau perakitan, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
+      );
     }
     if (usedInBikes > 0) {
-      throw new Error("DELETE_BLOCKED_COMPONENT");
-    }
-
-    // Reverse the product's remaining stock value out of Inventory (1200)
-    // against Owner's Equity (3000) — the mirror of the opening-stock entry — so
-    // deleting the product leaves the books balanced WITHOUT booking a P&L loss.
-    const remaining = new Prisma.Decimal(product.quantityOnHand).times(product.unitCost);
-    if (!remaining.isZero() && createdById) {
-      const [inventoryAccount, equityAccount] = await Promise.all([
-        tx.account.findUnique({ where: { code: INVENTORY_ACCOUNT_CODE } }),
-        tx.account.findUnique({ where: { code: OWNERS_EQUITY_ACCOUNT_CODE } }),
-      ]);
-      if (!inventoryAccount || !equityAccount) {
-        throw new Error("Inventory (1200) or Owner's Equity (3000) account is not configured");
-      }
-      await createJournalEntry(
-        {
-          date: new Date(),
-          memo: `Hapus produk ${product.sku}: reversal sisa stok awal (${product.quantityOnHand})`,
-          sourceType: JournalSourceType.MANUAL,
-          createdById,
-          lines: [
-            { accountId: equityAccount.id, debit: remaining.toNumber(), credit: 0 },
-            { accountId: inventoryAccount.id, debit: 0, credit: remaining.toNumber() },
-          ],
-        },
-        tx
+      throw new UserError(
+        "This part is still used in a bike's parts list. Take it off that list first.",
+        "Komponen ini masih dipakai di daftar komponen sepeda. Lepaskan dulu dari daftar itu."
       );
     }
 
-    // Clear this bike's own bill of materials, then remove the product.
-    await tx.productComponent.deleteMany({ where: { bikeId: id } });
+    const value = round2(product.quantityOnHand.times(product.unitCost)).toNumber();
+    const account = await postingAccounts(tx);
+    await postIfWorth(
+      {
+        date: businessToday(),
+        memo: `Hapus produk ${product.sku}: reversal sisa stok awal (${product.quantityOnHand})`,
+        sourceType: JournalSourceType.MANUAL,
+        createdById: userId,
+        lines: [
+          { accountId: account("equity"), debit: value, credit: 0 },
+          { accountId: account("inventory"), debit: 0, credit: value },
+        ],
+      },
+      tx
+    );
     await tx.product.delete({ where: { id } });
+    await logAudit(
+      "DELETE_PRODUCT",
+      { productId: id, sku: product.sku, name: product.name, quantity: product.quantityOnHand, value },
+      userId,
+      tx
+    );
   });
 }
 
-export async function getInventoryValue() {
-  const products = await prisma.product.findMany();
-  return products.reduce(
-    (sum, p) => sum + Number(p.quantityOnHand) * Number(p.unitCost),
-    0
-  );
-}
-
+/** Bring the recorded stock in line with a count. The difference is a cost or gain. */
 export async function adjustStock(input: {
   productId: string;
   actualQuantity: number;
@@ -282,56 +305,43 @@ export async function adjustStock(input: {
   createdById: string;
 }) {
   return prisma.$transaction(async (tx) => {
-    const [product] = await tx.$queryRaw<
-      { id: string; sku: string; name: string; quantityOnHand: Prisma.Decimal; unitCost: Prisma.Decimal }[]
-    >(Prisma.sql`SELECT * FROM "Product" WHERE id = ${input.productId} FOR UPDATE`);
-    if (!product) throw new Error("Product not found");
-
-    const current = new Prisma.Decimal(product.quantityOnHand);
-    const actual = new Prisma.Decimal(input.actualQuantity);
-    const diff = actual.minus(current);
-    if (diff.isZero()) {
-      throw new Error("Quantity is already " + current.toString() + " — nothing to adjust");
-    }
-
-    const cost = new Prisma.Decimal(product.unitCost);
-    const value = diff.abs().times(cost);
-
-    const [inventoryAccount, adjustmentAccount] = await Promise.all([
-      tx.account.findUnique({ where: { code: INVENTORY_ACCOUNT_CODE } }),
-      tx.account.findUnique({ where: { code: ADJUSTMENT_ACCOUNT_CODE } }),
-    ]);
-    if (!inventoryAccount || !adjustmentAccount) {
-      throw new Error("Inventory (1200) or Penyesuaian Persediaan (6890) account is not configured");
-    }
-
-    await tx.product.update({
-      where: { id: input.productId },
-      data: { quantityOnHand: actual },
-    });
-
-    // Loss (actual < recorded): Dr Penyesuaian / Cr Persediaan.
-    // Gain (actual > recorded): Dr Persediaan / Cr Penyesuaian, valued at avg cost.
-    if (!value.isZero()) {
-      const isLoss = diff.isNegative();
-      await createJournalEntry(
-        {
-          date: new Date(),
-          memo: `Opname ${product.sku}: ${input.reason} (${current} -> ${actual})`,
-          sourceType: JournalSourceType.ADJUSTMENT,
-          createdById: input.createdById,
-          lines: isLoss
-            ? [
-                { accountId: adjustmentAccount.id, debit: value.toNumber(), credit: 0 },
-                { accountId: inventoryAccount.id, debit: 0, credit: value.toNumber() },
-              ]
-            : [
-                { accountId: inventoryAccount.id, debit: value.toNumber(), credit: 0 },
-                { accountId: adjustmentAccount.id, debit: 0, credit: value.toNumber() },
-              ],
-        },
-        tx
+    const stock = await openStock(tx, [input.productId]);
+    const { sku, name, quantityOnHand: before } = stock.row(input.productId);
+    const counted = new D(input.actualQuantity);
+    if (counted.equals(before)) {
+      throw new UserError(
+        `The stock is already ${before}, so there is nothing to adjust.`,
+        `Stoknya sudah ${before}, jadi tidak ada yang perlu disesuaikan.`
       );
     }
+    const change = stock.setCount(input.productId, counted).toNumber();
+    await saveStock(tx, stock);
+
+    // Loss (counted < recorded): Dr Penyesuaian / Cr Persediaan. Gain: the reverse.
+    const account = await postingAccounts(tx);
+    const amount = Math.abs(change);
+    const [debit, credit] =
+      change < 0
+        ? [account("stockAdjustment"), account("inventory")]
+        : [account("inventory"), account("stockAdjustment")];
+    await postIfWorth(
+      {
+        date: businessToday(),
+        memo: `Opname ${sku}: ${input.reason} (${before} -> ${counted})`,
+        sourceType: JournalSourceType.ADJUSTMENT,
+        createdById: input.createdById,
+        lines: [
+          { accountId: debit, debit: amount, credit: 0 },
+          { accountId: credit, debit: 0, credit: amount },
+        ],
+      },
+      tx
+    );
+    await logAudit(
+      "ADJUST_STOCK",
+      { productId: input.productId, sku, name, before, after: counted, reason: input.reason },
+      input.createdById,
+      tx
+    );
   });
 }

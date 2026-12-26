@@ -34,6 +34,9 @@ const nextConfig: NextConfig = {
   // @react-pdf/renderer (server-side PDF generation) ships fontkit/yoga and must
   // run as a real Node module, not be bundled by webpack.
   serverExternalPackages: ["@react-pdf/renderer"],
+  // Proof uploads may be 5 MB (MAX_BYTES in lib/uploads). Next.js stops anything
+  // over 1 MB by default, which is smaller than most phone photos.
+  experimental: { serverActions: { bodySizeLimit: "6mb" } },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

@@ -1,40 +1,25 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
-import * as assembly from "@/server/services/assembly.service";
 import { assemblyOrderSchema, type AssemblyOrderInput } from "@/lib/validation/assembly";
+import { mutate, requireRole } from "@/server/action";
+import * as assembly from "@/server/services/assembly.service";
 
-// Assembly (Perakitan) is done by WAREHOUSE staff; ADMIN can do everything too.
-async function requireWarehouse() {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user || (role !== "WAREHOUSE" && role !== "ADMIN")) {
-    throw new Error("Warehouse access required");
-  }
-  return session.user;
-}
+// Assembly (Perakitan) is done by the warehouse. Admins can do everything too.
+const requireWarehouse = () => requireRole("WAREHOUSE", "ADMIN");
 
 export async function createAssemblyAction(input: AssemblyOrderInput) {
-  const user = await requireWarehouse();
-  const parsed = assemblyOrderSchema.safeParse(input);
-  if (!parsed.success) {
-    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  }
-  try {
-    const order = await assembly.createAssemblyOrder({
-      bikeId: parsed.data.bikeId,
-      quantity: parsed.data.quantity,
-      reworkCount: parsed.data.reworkCount,
-      date: parsed.data.date,
-      note: parsed.data.note,
-      createdById: user.id,
-    });
-    revalidatePath("/warehouse/assembly");
-    revalidatePath("/warehouse");
-    revalidatePath("/products");
-    return { ok: true as const, id: order.id, number: order.number };
-  } catch (err) {
-    return { ok: false as const, error: err instanceof Error ? err.message : "Assembly failed" };
-  }
+  return mutate(async () => {
+    const user = await requireWarehouse();
+    const parsed = assemblyOrderSchema.parse(input);
+    const { id, number } = await assembly.createAssemblyOrder({ ...parsed, createdById: user.id });
+    return { id, number };
+  });
+}
+
+/** Take a build back apart: its parts return to stock and the wages are undone. */
+export async function deleteAssemblyAction(id: string) {
+  return mutate(async () => {
+    const user = await requireWarehouse();
+    await assembly.deleteAssemblyOrder(id, user.id);
+  });
 }

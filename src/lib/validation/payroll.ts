@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { dateField } from "@/lib/validation/date";
 
 export const employeeSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().trim().min(1, "Name is required"),
   position: z.string().optional(),
   baseSalary: z.number().nonnegative("Salary cannot be negative"),
   active: z.boolean(),
@@ -12,7 +13,7 @@ export type EmployeeFormInput = z.infer<typeof employeeSchema>;
 
 export const payrollItemSchema = z.object({
   employeeId: z.string().nullable().optional(),
-  employeeName: z.string().min(1, "Name is required"),
+  employeeName: z.string().trim().min(1, "Name is required"),
   position: z.string().nullable().optional(),
   grossSalary: z.number().nonnegative(),
   allowances: z.number().nonnegative(),
@@ -23,9 +24,9 @@ export const payrollItemSchema = z.object({
 });
 
 export const createRunSchema = z.object({
-  periodYear: z.number().int(),
+  periodYear: z.number().int().min(2000, "Check the year").max(2100, "Check the year"),
   periodMonth: z.number().int().min(1).max(12),
-  payDate: z.date(),
+  payDate: dateField,
   reference: z.string().optional(),
 });
 export type CreateRunInput = z.infer<typeof createRunSchema>;
@@ -36,8 +37,7 @@ export const updateRunItemsSchema = z.object({
 });
 export type UpdateRunItemsInput = z.infer<typeof updateRunItemsSchema>;
 
-export const postRunSchema = z.object({
-  runId: z.string().min(1),
+export const postRunSchema = updateRunItemsSchema.extend({
   cashAccountId: z.string().min(1, "Choose the cash/bank account"),
 });
 export type PostRunInput = z.infer<typeof postRunSchema>;

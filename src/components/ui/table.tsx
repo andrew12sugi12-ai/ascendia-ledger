@@ -4,7 +4,21 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+// On a phone every row becomes a card of two columns, the second one only as wide
+// as it has to be. A cell can take the full width with `max-sm:col-span-2`.
+const CARDS = cn(
+  "max-sm:block max-sm:[&>thead]:hidden",
+  "max-sm:[&>tbody]:block max-sm:[&>tfoot]:block",
+  "max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[minmax(0,1fr)_auto] max-sm:[&_tr]:items-center",
+  "max-sm:[&_tr]:gap-x-3 max-sm:[&_tr]:gap-y-1.5 max-sm:[&_tr]:py-3",
+  "max-sm:[&_td]:p-0 max-sm:[&_td:only-child]:col-span-2"
+)
+
+function Table({
+  className,
+  cards = false,
+  ...props
+}: React.ComponentProps<"table"> & { cards?: boolean }) {
   return (
     <div
       data-slot="table-container"
@@ -12,7 +26,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
+        className={cn("w-full caption-bottom text-sm", cards && CARDS, className)}
         {...props}
       />
     </div>

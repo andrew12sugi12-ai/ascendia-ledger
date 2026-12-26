@@ -1,42 +1,73 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { useWatch } from "react-hook-form";
 import { useI18n } from "@/components/i18n-provider";
+import {
+  CountField,
+  DateField,
+  MoneyField,
+  NoteField,
+  SelectField,
+} from "@/components/ui/fields";
+import { Figure, FormDialog } from "@/components/ui/form-dialog";
+import type { Option } from "@/components/ui/option-select";
+import { businessToday } from "@/lib/report-dates";
+import {
+  disposeAssetSchema,
+  improveAssetSchema,
+  recordDepreciationSchema,
+  revalueAssetSchema,
+  type DisposeAssetInput,
+  type RevalueAssetInput,
+} from "@/lib/validation/fixed-asset";
 import {
   disposeAssetAction,
   improveAssetAction,
+  recordDepreciationAction,
   revalueAssetAction,
 } from "@/server/actions/fixed-assets.actions";
-import { formatIDR } from "@/lib/currency";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { CurrencyInput } from "@/components/ui/currency-input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
-type Acct = { id: string; code: string; name: string };
-const wide = "w-auto min-w-(--anchor-width) max-w-[22rem]";
-const label = (a: Acct) => `${a.code} · ${a.name}`;
-const items = (arr: Acct[]) => Object.fromEntries(arr.map((a) => [a.id, label(a)]));
+const TWO_COLUMNS = "grid gap-4 sm:grid-cols-2";
 
+/** Books one month of depreciation. */
+export function RecordDepreciationButton({
+  entryId,
+  month,
+  date,
+  amount,
+}: {
+  entryId: string;
+  /** What it is for, such as "Des 2026". */
+  month: string;
+  date: Date;
+  amount: number;
+}) {
+  const { dict } = useI18n();
+  const t = dict.assets;
+  return (
+    <FormDialog
+      size="xs"
+      variant="outline"
+      button={t.recordDepreciation}
+      title={`${t.recordDepreciationTitle}: ${month}`}
+      description={t.depreciationHint}
+      confirmLabel={t.confirmDepreciation}
+      done={t.depreciationPosted}
+      schema={recordDepreciationSchema}
+      defaultValues={{ entryId, date }}
+      action={recordDepreciationAction}
+    >
+      {({ control }) => (
+        <>
+          <Figure label={t.colAmount} amount={amount} />
+          <DateField control={control} name="date" label={dict.common.date} />
+        </>
+      )}
+    </FormDialog>
+  );
+}
+
+/** What can happen to an asset besides its monthly depreciation. */
 export function AssetActions({
   assetId,
   bookValue,
@@ -45,238 +76,139 @@ export function AssetActions({
 }: {
   assetId: string;
   bookValue: number;
-  cashBankAccounts: Acct[];
-  fundingAccounts: Acct[];
+  cashBankAccounts: Option[];
+  /** What more value can be paid with: cash, bank, or a debt. */
+  fundingAccounts: Option[];
 }) {
   const { dict } = useI18n();
   const t = dict.assets;
-  const router = useRouter();
-  const today = new Date().toISOString().slice(0, 10);
-
-  // Dispose
-  const [dOpen, setDOpen] = useState(false);
-  const [dDate, setDDate] = useState(today);
-  const [destroyed, setDestroyed] = useState(false);
-  const [proceeds, setProceeds] = useState<number | undefined>(undefined);
-  const [dCash, setDCash] = useState(cashBankAccounts[0]?.id ?? "");
-  const [dNote, setDNote] = useState("");
-  const [dSaving, setDSaving] = useState(false);
-  const proc = destroyed ? 0 : proceeds ?? 0;
-  const gainLoss = Math.round((proc - bookValue) * 100) / 100;
-
-  async function dispose() {
-    setDSaving(true);
-    try {
-      const res = await disposeAssetAction({
-        assetId,
-        date: new Date(dDate),
-        proceeds: proc,
-        cashAccountId: proc > 0 ? dCash : undefined,
-        note: dNote.trim() || undefined,
-      });
-      toast.success(res.gainLoss >= 0 ? t.disposedGain.replace("{v}", formatIDR(res.gainLoss)) : t.disposedLoss.replace("{v}", formatIDR(-res.gainLoss)));
-      setDOpen(false);
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error");
-    } finally {
-      setDSaving(false);
-    }
-  }
-
-  // Improve
-  const [iOpen, setIOpen] = useState(false);
-  const [iDate, setIDate] = useState(today);
-  const [iAmount, setIAmount] = useState<number | undefined>(undefined);
-  const [iFunding, setIFunding] = useState("");
-  const [iMonths, setIMonths] = useState("0");
-  const [iNote, setINote] = useState("");
-  const [iSaving, setISaving] = useState(false);
-
-  async function improve() {
-    setISaving(true);
-    try {
-      await improveAssetAction({
-        assetId,
-        date: new Date(iDate),
-        amount: iAmount ?? 0,
-        fundingAccountId: iFunding,
-        extraMonths: parseInt(iMonths, 10) || 0,
-        note: iNote.trim() || undefined,
-      });
-      toast.success(t.improved);
-      setIOpen(false);
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error");
-    } finally {
-      setISaving(false);
-    }
-  }
-
-  // Revalue / impair
-  const [rOpen, setROpen] = useState(false);
-  const [rDate, setRDate] = useState(today);
-  const [rValue, setRValue] = useState<number | undefined>(bookValue);
-  const [rNote, setRNote] = useState("");
-  const [rSaving, setRSaving] = useState(false);
-  const rDelta = Math.round(((rValue ?? bookValue) - bookValue) * 100) / 100;
-
-  async function revalue() {
-    setRSaving(true);
-    try {
-      await revalueAssetAction({
-        assetId,
-        date: new Date(rDate),
-        newBookValue: rValue ?? 0,
-        note: rNote.trim() || undefined,
-      });
-      toast.success(rDelta >= 0 ? t.revaluedUp : t.revaluedDown);
-      setROpen(false);
-      router.refresh();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Error");
-    } finally {
-      setRSaving(false);
-    }
-  }
+  const date = businessToday();
 
   return (
-    <div className="flex flex-wrap gap-2">
-      {/* Add value */}
-      <Dialog open={iOpen} onOpenChange={setIOpen}>
-        <DialogTrigger render={<Button size="sm" variant="outline" />}>{t.addValue}</DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t.addValue}</DialogTitle>
-            <DialogDescription>{t.addValueHint}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t.eventAmount}</Label>
-                <CurrencyInput value={iAmount} onValueChange={setIAmount} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.eventDate}</Label>
-                <Input type="date" value={iDate} onChange={(e) => setIDate(e.target.value)} />
-              </div>
+    <>
+      <FormDialog
+        size="sm"
+        variant="outline"
+        button={t.addValue}
+        description={t.addValueHint}
+        done={t.improved}
+        schema={improveAssetSchema}
+        defaultValues={{ assetId, date, amount: 0, fundingAccountId: "", extraMonths: 0, note: "" }}
+        action={improveAssetAction}
+      >
+        {({ control }) => (
+          <>
+            <div className={TWO_COLUMNS}>
+              <MoneyField control={control} name="amount" label={dict.common.amount} />
+              <DateField control={control} name="date" label={dict.common.date} />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t.fundingAccount}</Label>
-              <Select items={items(fundingAccounts)} value={iFunding} onValueChange={(v) => setIFunding(v ?? "")}>
-                <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-                <SelectContent alignItemWithTrigger={false} className={wide}>
-                  {fundingAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{label(a)}</SelectItem>)}
-                </SelectContent>
-              </Select>
+            <SelectField
+              control={control}
+              name="fundingAccountId"
+              label={t.fundingAccount}
+              options={fundingAccounts}
+            />
+            <CountField
+              control={control}
+              name="extraMonths"
+              label={t.extraMonths}
+              help={t.extraMonthsHint}
+            />
+            <NoteField control={control} name="note" label={t.notes} />
+          </>
+        )}
+      </FormDialog>
+      <FormDialog
+        size="sm"
+        variant="outline"
+        button={t.revalue}
+        description={t.revalueHint}
+        done={t.revalued}
+        schema={revalueAssetSchema}
+        defaultValues={{ assetId, date, newBookValue: bookValue, extraMonths: 0, note: "" }}
+        action={revalueAssetAction}
+      >
+        {({ control }) => (
+          <>
+            <Figure label={t.bookValue} amount={bookValue} />
+            <div className={TWO_COLUMNS}>
+              <MoneyField control={control} name="newBookValue" label={t.newBookValue} />
+              <DateField control={control} name="date" label={dict.common.date} />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t.extraMonths}</Label>
-              <Input type="number" min="0" value={iMonths} onChange={(e) => setIMonths(e.target.value)} className="text-right tabular-nums" />
-              <p className="text-xs text-muted-foreground">{t.extraMonthsHint}</p>
+            <ValueChange bookValue={bookValue} />
+            <CountField
+              control={control}
+              name="extraMonths"
+              label={t.extraMonths}
+              help={t.extraMonthsHint}
+            />
+            <NoteField control={control} name="note" label={t.notes} />
+          </>
+        )}
+      </FormDialog>
+      <FormDialog
+        size="sm"
+        variant="outline"
+        destructive
+        button={t.dispose}
+        description={t.disposeHint}
+        confirmLabel={t.confirmDispose}
+        done={t.disposed}
+        schema={disposeAssetSchema}
+        defaultValues={{
+          assetId,
+          date,
+          proceeds: 0,
+          cashAccountId: cashBankAccounts[0]?.id ?? "",
+          note: "",
+        }}
+        action={disposeAssetAction}
+      >
+        {({ control }) => (
+          <>
+            <Figure label={t.bookValue} amount={bookValue} />
+            <div className={TWO_COLUMNS}>
+              <MoneyField control={control} name="proceeds" label={t.proceeds} />
+              <DateField control={control} name="date" label={dict.common.date} />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t.notes}</Label>
-              <Textarea value={iNote} onChange={(e) => setINote(e.target.value)} rows={2} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={improve} disabled={iSaving || !iAmount || !iFunding}>{iSaving ? dict.common.saving : t.addValue}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <Proceeds bookValue={bookValue}>
+              <SelectField
+                control={control}
+                name="cashAccountId"
+                label={t.proceedsAccount}
+                options={cashBankAccounts}
+              />
+            </Proceeds>
+            <NoteField control={control} name="note" label={t.notes} />
+          </>
+        )}
+      </FormDialog>
+    </>
+  );
+}
 
-      {/* Revalue / impair */}
-      <Dialog open={rOpen} onOpenChange={setROpen}>
-        <DialogTrigger render={<Button size="sm" variant="outline" />}>{t.revalue}</DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t.revalue}</DialogTitle>
-            <DialogDescription>{t.revalueHint}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-              {t.bookValue}: <span className="font-semibold tabular-nums">{formatIDR(bookValue)}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t.newBookValue}</Label>
-                <CurrencyInput value={rValue} onValueChange={setRValue} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.eventDate}</Label>
-                <Input type="date" value={rDate} onChange={(e) => setRDate(e.target.value)} />
-              </div>
-            </div>
-            {rDelta !== 0 && (
-              <div className={`rounded-md border px-3 py-2 text-sm ${rDelta > 0 ? "text-emerald-600" : "text-red-600"}`}>
-                {rDelta > 0 ? t.revalueSurplus : t.revalueImpairment}: <span className="font-semibold tabular-nums">{formatIDR(Math.abs(rDelta))}</span>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <Label>{t.notes}</Label>
-              <Textarea value={rNote} onChange={(e) => setRNote(e.target.value)} rows={2} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={revalue} disabled={rSaving || rDelta === 0}>{rSaving ? dict.common.saving : t.revalue}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+function ValueChange({ bookValue }: { bookValue: number }) {
+  const t = useI18n().dict.assets;
+  const value = useWatch<RevalueAssetInput, "newBookValue">({ name: "newBookValue" });
+  const change = value - bookValue;
+  if (change === 0) return null;
+  return change > 0 ? (
+    <Figure label={t.revalueSurplus} amount={change} tone="good" />
+  ) : (
+    <Figure label={t.revalueImpairment} amount={-change} tone="bad" />
+  );
+}
 
-      {/* Dispose */}
-      <Dialog open={dOpen} onOpenChange={setDOpen}>
-        <DialogTrigger render={<Button size="sm" variant="destructive" />}>{t.dispose}</DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t.dispose}</DialogTitle>
-            <DialogDescription>{t.disposeHint}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-              {t.bookValue}: <span className="font-semibold tabular-nums">{formatIDR(bookValue)}</span>
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={destroyed} onChange={(e) => setDestroyed(e.target.checked)} className="size-4 accent-primary" />
-              {t.destroyed}
-            </label>
-            {!destroyed && (
-              <>
-                <div className="space-y-1.5">
-                  <Label>{t.proceeds}</Label>
-                  <CurrencyInput value={proceeds} onValueChange={setProceeds} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t.proceedsAccount}</Label>
-                  <Select items={items(cashBankAccounts)} value={dCash} onValueChange={(v) => setDCash(v ?? "")}>
-                    <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false} className={wide}>
-                      {cashBankAccounts.map((a) => <SelectItem key={a.id} value={a.id}>{label(a)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
-            <div className={`rounded-md border px-3 py-2 text-sm ${gainLoss >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-              {gainLoss >= 0 ? t.disposalGain : t.disposalLoss}: <span className="font-semibold tabular-nums">{formatIDR(Math.abs(gainLoss))}</span>
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t.eventDate}</Label>
-              <Input type="date" value={dDate} onChange={(e) => setDDate(e.target.value)} />
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t.notes}</Label>
-              <Textarea value={dNote} onChange={(e) => setDNote(e.target.value)} rows={2} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="destructive" onClick={dispose} disabled={dSaving || (!destroyed && proc > 0 && !dCash)}>
-              {dSaving ? dict.common.saving : t.confirmDispose}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+/** The account the money came in on, once there is money, and the gain or loss. */
+function Proceeds({ bookValue, children }: { bookValue: number; children: React.ReactNode }) {
+  const t = useI18n().dict.assets;
+  const proceeds = useWatch<DisposeAssetInput, "proceeds">({ name: "proceeds" });
+  const gain = proceeds - bookValue;
+  return (
+    <>
+      {proceeds > 0 && children}
+      {gain > 0 && <Figure label={t.disposalGain} amount={gain} tone="good" />}
+      {gain < 0 && <Figure label={t.disposalLoss} amount={-gain} tone="bad" />}
+    </>
   );
 }

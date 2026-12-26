@@ -1,14 +1,15 @@
 import { FileSpreadsheet } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { getDict } from "@/lib/i18n/server";
 import { cn } from "@/lib/utils";
 
 /**
- * Download link for an Excel report. Renders a plain <a> (the href is an API
- * route that streams an .xlsx attachment) so no client JS is needed.
+ * Downloads a report as Excel. A plain link: the address answers with the file,
+ * so no script is needed.
  */
-export function ExcelButton({
+export async function ExcelButton({
   href,
-  label = "Unduh Excel",
+  label,
   variant = "outline",
   className,
 }: {
@@ -17,13 +18,10 @@ export function ExcelButton({
   variant?: "outline" | "default" | "ghost";
   className?: string;
 }) {
+  const { downloadExcel } = (await getDict()).reports;
   return (
-    <a
-      href={href}
-      className={cn(buttonVariants({ variant }), "no-print", className)}
-    >
-      <FileSpreadsheet className="mr-2 size-4" />
-      {label}
+    <a href={href} className={cn(buttonVariants({ variant }), "no-print", className)}>
+      <FileSpreadsheet /> {label ?? downloadExcel}
     </a>
   );
 }

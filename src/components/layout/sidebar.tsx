@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/layout/brand-logo";
-import { useNavSections, type NavSection } from "@/components/layout/nav-config";
+import { activeLink, useNavSections, type NavSection } from "@/components/layout/nav-config";
+import type { Role } from "@/generated/prisma";
 
-export function Sidebar({ isAdmin, role }: { isAdmin: boolean; role: string }) {
+export function Sidebar({ role }: { role: Role | undefined }) {
   const pathname = usePathname();
-  const sections = useNavSections({ isAdmin, role });
+  const sections = useNavSections(role);
   return (
     <aside className="hidden w-60 shrink-0 border-r bg-muted/20 md:sticky md:top-0 md:flex md:h-screen md:flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4">
@@ -49,12 +50,7 @@ export function NavSections({
   pathname: string;
   onNavigate?: () => void;
 }) {
-  // Pick the single most-specific matching link, so an index route like
-  // /salesman doesn't also light up when you're on /salesman/customers.
-  const activeHref = sections
-    .flatMap((section) => section.links.map((link) => link.href))
-    .filter((href) => pathname === href || pathname.startsWith(`${href}/`))
-    .sort((a, b) => b.length - a.length)[0];
+  const activeHref = activeLink(sections, pathname)?.href;
 
   return (
     <>

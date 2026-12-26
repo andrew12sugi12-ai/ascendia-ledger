@@ -1,46 +1,59 @@
 import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import type { CreateUserInput } from "@/lib/validation/user";
+import type { CreateUserInput, UpdateUserInput } from "@/lib/validation/user";
+import { UserError } from "@/server/errors";
+import { logAudit } from "@/server/services/audit.service";
 
 export async function listUsers() {
   return prisma.user.findMany({ orderBy: { createdAt: "asc" } });
 }
 
-export async function createUser(input: CreateUserInput) {
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) {
-    throw new Error("A user with this email already exists");
-  }
+/** A login by its email address. Nobody remembers how they capitalized it. */
+export async function findUserByEmail(email: string) {
+  return prisma.user.findFirst({
+    where: { email: { equals: email.trim(), mode: "insensitive" } },
+  });
+}
 
-  return prisma.user.create({
+async function assertEmailFree(email: string, ownId?: string) {
+  const other = await findUserByEmail(email);
+  if (other && other.id !== ownId) {
+    throw new UserError(
+      "Another user already signs in with this email.",
+      "Email ini sudah dipakai pengguna lain."
+    );
+  }
+}
+
+export async function createUser({ password, ...input }: CreateUserInput, adminId: string) {
+  await assertEmailFree(input.email);
+  const user = await prisma.user.create({
+    data: { ...input, passwordHash: await hashPassword(password) },
+  });
+  await logAudit("CREATE_USER", { id: user.id, email: user.email, role: user.role }, adminId);
+}
+
+export async function updateUser(id: string, input: UpdateUserInput, adminId: string) {
+  if (id === adminId && (input.role !== "ADMIN" || !input.isActive)) {
+    throw new UserError(
+      "You can't take away your own admin access or switch off your own account.",
+      "Anda tidak bisa mencabut akses admin atau menonaktifkan akun Anda sendiri."
+    );
+  }
+  await assertEmailFree(input.email, id);
+  await prisma.user.update({ where: { id }, data: input });
+  await logAudit("UPDATE_USER", { id, ...input }, adminId);
+}
+
+export async function resetUserPassword(id: string, newPassword: string, adminId: string) {
+  const user = await prisma.user.update({
+    where: { id },
     data: {
-      name: input.name,
-      email: input.email,
-      passwordHash: await hashPassword(input.password),
-      role: input.role,
+      passwordHash: await hashPassword(newPassword),
+      // Too many wrong tries locks a login. The new password must work right away.
+      failedLoginCount: 0,
+      lockedUntil: null,
     },
   });
-}
-
-export async function updateUser(
-  id: string,
-  input: { name: string; email: string; role: "ADMIN" | "BOOKKEEPER" | "WAREHOUSE" | "SALESMAN"; isActive: boolean },
-  actingAdminId: string
-) {
-  if (id === actingAdminId && (input.role !== "ADMIN" || !input.isActive)) {
-    throw new Error("You cannot demote or deactivate your own account");
-  }
-  const existing = await prisma.user.findFirst({
-    where: { email: input.email, NOT: { id } },
-  });
-  if (existing) throw new Error("A user with this email already exists");
-
-  return prisma.user.update({ where: { id }, data: input });
-}
-
-export async function resetUserPassword(id: string, newPassword: string) {
-  return prisma.user.update({
-    where: { id },
-    data: { passwordHash: await hashPassword(newPassword) },
-  });
+  await logAudit("RESET_PASSWORD", { id, email: user.email }, adminId);
 }

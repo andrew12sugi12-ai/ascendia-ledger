@@ -1,55 +1,43 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
+import { z } from "zod";
 import { productSchema, type ProductInput } from "@/lib/validation/product";
-import * as productsService from "@/server/services/products.service";
-
-async function requireUser() {
-  const session = await auth();
-  if (!session?.user) throw new Error("Not authenticated");
-  return session.user;
-}
+import { mutate, requireAccounting } from "@/server/action";
+import * as products from "@/server/services/products.service";
 
 export async function createProductAction(input: ProductInput) {
-  const user = await requireUser();
-  const parsed = productSchema.parse(input);
-  const product = await productsService.createProduct(parsed, user.id);
-  revalidatePath("/products");
-  revalidatePath("/journal-entries");
-  return { id: product.id };
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const { id } = await products.createProduct(productSchema.parse(input), user.id);
+    return { id };
+  });
 }
 
 export async function updateProductAction(id: string, input: ProductInput) {
-  await requireUser();
-  const parsed = productSchema.parse(input);
-  const product = await productsService.updateProduct(id, parsed);
-  revalidatePath("/products");
-  return { id: product.id };
+  return mutate(async () => {
+    await requireAccounting();
+    await products.updateProduct(id, productSchema.parse(input));
+    return { id };
+  });
 }
 
-// Returns a structured result rather than throwing, because Next.js redacts
-// thrown server-action error messages in production (the client would only ever
-// see a generic error). This way the specific block reason reaches the UI.
-export type DeleteProductResult =
-  | { ok: true }
-  | { ok: false; reason: "history" | "component" | "unknown" };
+export async function deleteProductAction(id: string) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await products.deleteProduct(id, user.id);
+  });
+}
 
-export async function deleteProductAction(id: string): Promise<DeleteProductResult> {
-  const user = await requireUser();
-  try {
-    await productsService.deleteProduct(id, user.id);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("DELETE_BLOCKED_HISTORY")) return { ok: false, reason: "history" };
-    if (msg.includes("DELETE_BLOCKED_COMPONENT")) return { ok: false, reason: "component" };
-    console.error("deleteProductAction failed", err);
-    return { ok: false, reason: "unknown" };
-  }
-  revalidatePath("/products");
-  revalidatePath("/journal-entries");
-  revalidatePath("/reports/trial-balance");
-  revalidatePath("/reports/balance-sheet");
-  revalidatePath("/reports/income-statement");
-  return { ok: true };
+const adjustStockSchema = z.object({
+  productId: z.string().min(1),
+  actualQuantity: z.number().min(0, "Quantity must be zero or more"),
+  reason: z.string().min(1, "Reason is required").max(200),
+});
+
+/** Set the stock to what was counted on the shelf. */
+export async function adjustStockAction(input: z.infer<typeof adjustStockSchema>) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await products.adjustStock({ ...adjustStockSchema.parse(input), createdById: user.id });
+  });
 }

@@ -23,3 +23,15 @@ export const customerSchema = z.object({
 });
 
 export type CustomerInput = z.infer<typeof customerSchema>;
+
+/** What a salesman fills in for a toko of their own: no credit limit, no terms. */
+export const myCustomerSchema = customerSchema.pick({
+  name: true,
+  contactName: true,
+  phone: true,
+  address: true,
+  province: true,
+  city: true,
+});
+
+export type MyCustomerInput = z.infer<typeof myCustomerSchema>;

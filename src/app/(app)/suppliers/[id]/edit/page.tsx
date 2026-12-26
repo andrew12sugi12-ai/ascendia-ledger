@@ -26,6 +26,7 @@ export default async function EditSupplierPage({
           address: supplier.address ?? "",
           npwp: supplier.npwp ?? "",
           isActive: supplier.isActive,
+          openingBalance: Number(supplier.openingBalance),
         }}
       />
     </div>

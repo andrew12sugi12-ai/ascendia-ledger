@@ -1,25 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import {
-  approveExpenseRequestAction,
-  rejectExpenseRequestAction,
-  requestMoreProofAction,
-} from "@/server/actions/expense-requests.actions";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -27,8 +12,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-
-type Option = { id: string; label: string };
+import { Label } from "@/components/ui/label";
+import { OptionSelect, type Option } from "@/components/ui/option-select";
+import { ReasonDialog } from "@/components/ui/reason-dialog";
+import { useAction } from "@/components/use-action";
+import {
+  approveExpenseRequestAction,
+  rejectExpenseRequestAction,
+  requestMoreProofAction,
+} from "@/server/actions/expense-requests.actions";
 
 export function ExpenseRequestActions({
   id,
@@ -39,134 +31,68 @@ export function ExpenseRequestActions({
   requestedAmount: number;
   accounts: Option[];
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
   const t = dict.expenseReq;
-
-  const [busy, setBusy] = useState(false);
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [rejectOpen, setRejectOpen] = useState(false);
-  const [proofOpen, setProofOpen] = useState(false);
-
+  const { run, busy } = useAction();
+  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(requestedAmount);
   const [accountId, setAccountId] = useState("");
-  const [reason, setReason] = useState("");
-  const [note, setNote] = useState("");
+  const field = useId();
 
-  const accountItems = Object.fromEntries(accounts.map((a) => [a.id, a.label]));
-
-  async function onApprove() {
-    if (!accountId) {
-      toast.error(t.chooseAccount);
-      return;
-    }
-    setBusy(true);
-    const res = await approveExpenseRequestAction(id, accountId, amount);
-    setBusy(false);
-    if (res.ok) {
-      toast.success(t.approved);
-      setApproveOpen(false);
-      router.refresh();
-    } else toast.error(res.message);
-  }
-
-  async function onReject() {
-    setBusy(true);
-    const res = await rejectExpenseRequestAction(id, reason || undefined);
-    setBusy(false);
-    if (res.ok) {
-      toast.success(t.rejected);
-      setRejectOpen(false);
-      setReason("");
-      router.refresh();
-    } else toast.error(res.message);
-  }
-
-  async function onMoreProof() {
-    setBusy(true);
-    const res = await requestMoreProofAction(id, note || undefined);
-    setBusy(false);
-    if (res.ok) {
-      toast.success(t.moreProofSent);
-      setProofOpen(false);
-      setNote("");
-      router.refresh();
-    } else toast.error(res.message);
-  }
+  const approve = () =>
+    run(
+      () => approveExpenseRequestAction(id, accountId, amount),
+      () => {
+        toast.success(t.approved);
+        setOpen(false);
+      }
+    );
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {/* Ask for more proof */}
-      <Dialog open={proofOpen} onOpenChange={setProofOpen}>
-        <DialogTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
-          {t.askProof}
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t.askProof}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t.noteToSalesman}</Label>
-              <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t.notePlaceholder} />
-            </div>
-            <Button onClick={onMoreProof} disabled={busy} className="w-full">
-              {busy ? dict.common.saving : t.sendBack}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Reject */}
-      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
-        <DialogTrigger render={<Button variant="outline" size="sm" disabled={busy} />}>
-          {t.reject}
-        </DialogTrigger>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t.confirmReject}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t.rejectReason}</Label>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-            </div>
-            <Button variant="destructive" onClick={onReject} disabled={busy} className="w-full">
-              {busy ? dict.common.saving : t.confirmReject}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Approve (with optional partial amount) */}
-      <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
-        <DialogTrigger render={<Button size="sm" disabled={busy} />}>{t.approve}</DialogTrigger>
+    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+      <ReasonDialog
+        button={t.askProof}
+        label={t.noteToSalesman}
+        placeholder={t.notePlaceholder}
+        confirmLabel={t.sendBack}
+        done={t.moreProofSent}
+        action={(note) => requestMoreProofAction(id, note)}
+      />
+      <ReasonDialog
+        button={t.reject}
+        title={t.confirmReject}
+        label={t.rejectReason}
+        done={t.rejected}
+        destructive
+        action={(reason) => rejectExpenseRequestAction(id, reason)}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger render={<Button size="sm" />}>{t.approve}</DialogTrigger>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t.approveTitle}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>{t.approvedAmount}</Label>
-              <CurrencyInput value={amount} onValueChange={(v) => setAmount(v ?? 0)} />
+              <Label htmlFor={`${field}-amount`}>{t.approvedAmount}</Label>
+              <CurrencyInput
+                id={`${field}-amount`}
+                value={amount}
+                onValueChange={(v) => setAmount(v ?? 0)}
+              />
               <p className="text-xs text-muted-foreground">{t.partialHint}</p>
             </div>
             <div className="space-y-2">
-              <Label>{t.paidFrom}</Label>
-              <Select items={accountItems} value={accountId} onValueChange={(v) => setAccountId(v ?? "")}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Kas/Bank" />
-                </SelectTrigger>
-                <SelectContent>
-                  {accounts.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor={`${field}-account`}>{t.paidFrom}</Label>
+              <OptionSelect
+                id={`${field}-account`}
+                options={accounts}
+                placeholder={t.selectAccount}
+                value={accountId}
+                onValueChange={setAccountId}
+              />
             </div>
-            <Button onClick={onApprove} disabled={busy} className="w-full">
+            <Button onClick={approve} disabled={busy || !accountId || !amount} className="w-full">
               {busy ? dict.common.saving : t.confirmApprove}
             </Button>
           </div>

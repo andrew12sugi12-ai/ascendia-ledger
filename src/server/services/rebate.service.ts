@@ -1,11 +1,20 @@
 import { prisma } from "@/lib/prisma";
-import { JournalSourceType, PaymentType, RebateStatus } from "@/generated/prisma";
+import {
+  JournalSourceType,
+  PaymentType,
+  RebateStatus,
+  type Prisma,
+} from "@/generated/prisma";
+import { businessToday } from "@/lib/report-dates";
+import { UserError } from "@/server/errors";
+import { POSTED } from "@/server/sale-status";
+import { logAudit } from "@/server/services/audit.service";
 import { createJournalEntry } from "@/server/services/journal.service";
+import { lockRow } from "@/server/services/locks";
+import { assertPeriodOpen } from "@/server/services/period.service";
+import { POSTING_ACCOUNTS, postingAccounts } from "@/server/services/posting-accounts";
 
-const AR_ACCOUNT_CODE = "1100"; // Piutang Dagang
-// Rebates are a sales discount (potongan penjualan) — booked to the same
-// contra-revenue account as returns & discounts.
-const SALES_DISCOUNT_ACCOUNT_CODE = "4900"; // Retur & Potongan Penjualan
+const AR_ACCOUNT_CODE = POSTING_ACCOUNTS.receivable.code;
 
 // Quarter 1..4 → [start, endExclusive) in local time.
 export function getQuarterBounds(year: number, quarter: number) {
@@ -21,17 +30,25 @@ export function getQuarterBounds(year: number, quarter: number) {
 // cover everything billed through the end of that quarter.
 export async function getRebateBasis(customerId: string, year: number, quarter: number) {
   const { start, end } = getQuarterBounds(year, quarter);
-  const [customer, quarterSales, billedThrough, receipts, returns, appliedRebates] =
+  const [customer, quarterSales, quarterReturns, billedThrough, receipts, returns, appliedRebates] =
     await Promise.all([
       prisma.customer.findUnique({ where: { id: customerId }, select: { openingBalance: true } }),
       // Eligible volume: credit sales dated in the quarter, before PPN.
       prisma.sale.aggregate({
-        where: { customerId, paymentAccount: { code: AR_ACCOUNT_CODE }, date: { gte: start, lt: end } },
+        where: { customerId, status: { in: POSTED }, paymentAccount: { code: AR_ACCOUNT_CODE }, date: { gte: start, lt: end } },
+        _sum: { totalAmount: true },
+      }),
+      // Goods that came back from those sales earn no rebate.
+      prisma.salesReturn.aggregate({
+        where: {
+          settledToAR: true,
+          sale: { customerId, status: { in: POSTED }, date: { gte: start, lt: end } },
+        },
         _sum: { totalAmount: true },
       }),
       // Everything billed (incl. PPN) through the end of the quarter.
       prisma.sale.aggregate({
-        where: { customerId, paymentAccount: { code: AR_ACCOUNT_CODE }, date: { lt: end } },
+        where: { customerId, status: { in: POSTED }, paymentAccount: { code: AR_ACCOUNT_CODE }, date: { lt: end } },
         _sum: { totalAmount: true, ppnAmount: true },
       }),
       prisma.payment.aggregate({
@@ -48,7 +65,8 @@ export async function getRebateBasis(customerId: string, year: number, quarter: 
       }),
     ]);
 
-  const basisAmount = Number(quarterSales._sum.totalAmount ?? 0);
+  const basisAmount =
+    Number(quarterSales._sum.totalAmount ?? 0) - Number(quarterReturns._sum.totalAmount ?? 0);
   const opening = Math.max(0, Number(customer?.openingBalance ?? 0));
   const billed =
     opening +
@@ -64,25 +82,25 @@ export async function getRebateBasis(customerId: string, year: number, quarter: 
   return { basisAmount, billedThroughQuarterEnd: billed, creditsToDate, quarterPaid };
 }
 
-export async function listRebates() {
-  return prisma.customerRebate.findMany({
-    include: { customer: { select: { id: true, name: true } } },
-    orderBy: [{ year: "desc" }, { quarter: "desc" }, { createdAt: "desc" }],
-  });
-}
+const isOpen = (r: { status: RebateStatus }) =>
+  r.status === RebateStatus.PENDING || r.status === RebateStatus.RELEASABLE;
 
+/**
+ * A customer's rebates. Whether an open one may be given is looked up now: a
+ * payment may have come in, or a giro bounced, since it was made.
+ */
 export async function listCustomerRebates(customerId: string) {
-  return prisma.customerRebate.findMany({
+  const rebates = await prisma.customerRebate.findMany({
     where: { customerId },
     orderBy: [{ year: "desc" }, { quarter: "desc" }, { createdAt: "desc" }],
   });
-}
-
-export async function getRebate(id: string) {
-  return prisma.customerRebate.findUnique({
-    where: { id },
-    include: { customer: { select: { id: true, name: true } } },
-  });
+  return Promise.all(
+    rebates.map(async (r) => {
+      if (!isOpen(r)) return r;
+      const { quarterPaid } = await getRebateBasis(customerId, r.year, r.quarter);
+      return { ...r, status: quarterPaid ? RebateStatus.RELEASABLE : RebateStatus.PENDING };
+    })
+  );
 }
 
 export type CreateRebateInput = {
@@ -96,13 +114,21 @@ export type CreateRebateInput = {
 };
 
 export async function createRebate(input: CreateRebateInput) {
-  if (input.quarter < 1 || input.quarter > 4) throw new Error("Quarter must be 1–4");
-  if (!(input.amount > 0)) throw new Error("Rebate amount must be greater than zero");
-
   const existing = await prisma.customerRebate.findUnique({
-    where: { customerId_year_quarter: { customerId: input.customerId, year: input.year, quarter: input.quarter } },
+    where: {
+      customerId_year_quarter: {
+        customerId: input.customerId,
+        year: input.year,
+        quarter: input.quarter,
+      },
+    },
   });
-  if (existing) throw new Error("A rebate already exists for this customer and quarter");
+  if (existing) {
+    throw new UserError(
+      "This customer already has a rebate for that quarter.",
+      "Pelanggan ini sudah punya rabat untuk kuartal itu."
+    );
+  }
 
   const basis = await getRebateBasis(input.customerId, input.year, input.quarter);
   return prisma.customerRebate.create({
@@ -120,75 +146,128 @@ export async function createRebate(input: CreateRebateInput) {
   });
 }
 
-// Re-check the release gate for a PENDING/RELEASABLE rebate and flip its status.
-export async function refreshRebateStatus(id: string) {
-  const r = await prisma.customerRebate.findUniqueOrThrow({ where: { id } });
-  if (r.status === RebateStatus.APPLIED || r.status === RebateStatus.FORFEITED) return r;
-  const basis = await getRebateBasis(r.customerId, r.year, r.quarter);
-  const next = basis.quarterPaid ? RebateStatus.RELEASABLE : RebateStatus.PENDING;
-  if (next === r.status) return r;
-  return prisma.customerRebate.update({ where: { id }, data: { status: next } });
-}
-
-// Apply a released rebate as a credit on the customer's account: Dr Sales
-// Discount / Cr AR. The credit then nets against the customer's next invoice.
-export async function applyRebate(id: string, opts: { date?: Date; createdById: string }) {
-  const r = await prisma.customerRebate.findUniqueOrThrow({
+async function lockRebate(tx: Prisma.TransactionClient, id: string) {
+  await lockRow(tx, "CustomerRebate", id);
+  return tx.customerRebate.findUniqueOrThrow({
     where: { id },
     include: { customer: { select: { name: true } } },
   });
-  if (r.status === RebateStatus.APPLIED) throw new Error("This rebate has already been applied");
-  if (r.status === RebateStatus.FORFEITED) throw new Error("This rebate was forfeited");
-  if (r.status !== RebateStatus.RELEASABLE) {
-    throw new Error("This rebate is not releasable yet — the quarter's invoices must be fully paid first");
-  }
+}
 
-  const [arAccount, discountAccount] = await Promise.all([
-    prisma.account.findUnique({ where: { code: AR_ACCOUNT_CODE } }),
-    prisma.account.findUnique({ where: { code: SALES_DISCOUNT_ACCOUNT_CODE } }),
-  ]);
-  if (!arAccount) throw new Error(`Account ${AR_ACCOUNT_CODE} (Piutang Dagang) not found`);
-  if (!discountAccount) throw new Error(`Account ${SALES_DISCOUNT_ACCOUNT_CODE} (Retur & Potongan Penjualan) not found`);
+const alreadyApplied = () =>
+  new UserError(
+    "This rebate was already applied to the customer's account. Reload the page.",
+    "Rabat ini sudah dipotongkan ke piutang pelanggan. Muat ulang halaman."
+  );
 
-  const amount = Number(r.amount);
-  const date = opts.date ?? new Date();
-
+// Apply a released rebate as a credit on the customer's account: Dr Sales
+// Discount / Cr AR. The credit then nets against the customer's next invoice.
+export async function applyRebate(id: string, userId: string) {
   return prisma.$transaction(async (tx) => {
+    const r = await lockRebate(tx, id);
+    if (r.status === RebateStatus.APPLIED) throw alreadyApplied();
+    if (!isOpen(r) || !(await getRebateBasis(r.customerId, r.year, r.quarter)).quarterPaid) {
+      throw new UserError(
+        "This rebate can't be applied yet: the invoices of that quarter must be fully paid first.",
+        "Rabat ini belum bisa dipakai: faktur kuartal itu harus lunas dulu."
+      );
+    }
+    const account = await postingAccounts(tx);
+    const amount = Number(r.amount);
+    const date = businessToday();
     const entry = await createJournalEntry(
       {
         date,
         memo: `Rabat volume ${r.customer.name} ${r.year} Q${r.quarter}`,
         reference: `REBATE-${r.id.slice(0, 8).toUpperCase()}`,
         sourceType: JournalSourceType.REBATE,
-        createdById: opts.createdById,
+        createdById: userId,
         lines: [
-          { accountId: discountAccount.id, debit: amount, credit: 0, description: "Rabat volume (potongan penjualan)" },
-          { accountId: arAccount.id, debit: 0, credit: amount, description: "Kredit rabat ke piutang pelanggan" },
+          {
+            accountId: account("salesDeductions"),
+            debit: amount,
+            credit: 0,
+            description: "Rabat volume (potongan penjualan)",
+          },
+          {
+            accountId: account("receivable"),
+            debit: 0,
+            credit: amount,
+            description: "Kredit rabat ke piutang pelanggan",
+          },
         ],
       },
       tx
     );
-    return tx.customerRebate.update({
+    await tx.customerRebate.update({
       where: { id },
       data: { status: RebateStatus.APPLIED, appliedAt: date, journalEntryId: entry.id },
     });
+    await logAudit(
+      "APPLY_REBATE",
+      { rebateId: id, customer: r.customer.name, year: r.year, quarter: r.quarter, amount },
+      userId,
+      tx
+    );
   });
 }
 
-export async function forfeitRebate(id: string, note?: string | null) {
-  const r = await prisma.customerRebate.findUniqueOrThrow({ where: { id } });
-  if (r.status === RebateStatus.APPLIED) throw new Error("An applied rebate cannot be forfeited");
-  return prisma.customerRebate.update({
-    where: { id },
-    data: { status: RebateStatus.FORFEITED, note: note ?? r.note },
+/** Take an applied rebate back off the customer's account. */
+export async function undoRebate(id: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const r = await lockRebate(tx, id);
+    if (r.status !== RebateStatus.APPLIED) {
+      throw new UserError(
+        "This rebate is not applied. Reload the page.",
+        "Rabat ini belum dipakai. Muat ulang halaman."
+      );
+    }
+    if (r.journalEntryId) {
+      const entry = await tx.journalEntry.findUniqueOrThrow({ where: { id: r.journalEntryId } });
+      await assertPeriodOpen(entry.date, userId, tx);
+      await tx.journalEntry.delete({ where: { id: entry.id } });
+    }
+    await tx.customerRebate.update({
+      where: { id },
+      data: { status: RebateStatus.RELEASABLE, appliedAt: null, journalEntryId: null },
+    });
+    await logAudit(
+      "UNDO_REBATE",
+      { rebateId: id, customer: r.customer.name, year: r.year, quarter: r.quarter, amount: r.amount },
+      userId,
+      tx
+    );
+  });
+}
+
+export async function forfeitRebate(id: string, note: string | null, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const r = await lockRebate(tx, id);
+    if (r.status === RebateStatus.APPLIED) throw alreadyApplied();
+    await tx.customerRebate.update({
+      where: { id },
+      data: { status: RebateStatus.FORFEITED, note: note ?? r.note },
+    });
+    await logAudit(
+      "FORFEIT_REBATE",
+      { rebateId: id, customer: r.customer.name, year: r.year, quarter: r.quarter, amount: r.amount },
+      userId,
+      tx
+    );
   });
 }
 
 // Delete a draft rebate (not one already posted to the books).
-export async function deleteRebate(id: string) {
-  const r = await prisma.customerRebate.findUniqueOrThrow({ where: { id } });
-  if (r.status === RebateStatus.APPLIED) {
-    throw new Error("An applied rebate is posted to the books and cannot be deleted");
-  }
-  return prisma.customerRebate.delete({ where: { id } });
+export async function deleteRebate(id: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const r = await lockRebate(tx, id);
+    if (r.status === RebateStatus.APPLIED) throw alreadyApplied();
+    await tx.customerRebate.delete({ where: { id } });
+    await logAudit(
+      "DELETE_REBATE",
+      { rebateId: id, customer: r.customer.name, year: r.year, quarter: r.quarter, amount: r.amount },
+      userId,
+      tx
+    );
+  });
 }

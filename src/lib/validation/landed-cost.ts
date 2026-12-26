@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateField } from "@/lib/validation/date";
 
 export const landedCostSchema = z
   .object({
@@ -10,7 +11,7 @@ export const landedCostSchema = z
     beaMasuk: z.number().nonnegative("Amount cannot be negative").optional(),
     ppnImpor: z.number().nonnegative("Amount cannot be negative").optional(),
     offsetAccountId: z.string().min(1, "Choose where the cost is owed/paid"),
-    date: z.date(),
+    date: dateField,
     reference: z.string().optional(),
     memo: z.string().optional(),
   })

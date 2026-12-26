@@ -23,6 +23,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-viz-sales: var(--viz-sales);
+  --color-viz-good: var(--viz-good);
+  --color-viz-warn: var(--viz-warn);
+  --color-viz-bad: var(--viz-bad);
+  --color-viz-mute: var(--viz-mute);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -84,6 +89,13 @@
   --chart-3: oklch(0.70 0.155 65);
   --chart-4: oklch(0.585 0.218 17);
   --chart-5: oklch(0.55 0.02 80);
+  /* Dashboard chart fills. Checked for colour-blind separation and contrast on
+     --card; dark mode has its own steps rather than reusing the light ones. */
+  --viz-sales: oklch(0.60 0.215 33);
+  --viz-good: oklch(0.60 0.13 163);
+  --viz-warn: oklch(0.70 0.155 65);
+  --viz-bad: oklch(0.585 0.218 17);
+  --viz-mute: oklch(0.72 0.015 80);
   --radius: 0.625rem;
   --sidebar: oklch(0.973 0.007 83);
   --sidebar-foreground: oklch(0.22 0.01 70);
@@ -125,6 +137,11 @@
   --chart-3: oklch(0.78 0.15 72);
   --chart-4: oklch(0.655 0.20 18);
   --chart-5: oklch(0.70 0.02 80);
+  --viz-sales: oklch(0.66 0.19 34);
+  --viz-good: oklch(0.66 0.13 163);
+  --viz-warn: oklch(0.70 0.145 72);
+  --viz-bad: oklch(0.62 0.20 18);
+  --viz-mute: oklch(0.52 0.012 80);
   --sidebar: oklch(0.225 0.006 70);
   --sidebar-foreground: oklch(0.975 0.004 80);
   --sidebar-primary: oklch(0.72 0.19 34);

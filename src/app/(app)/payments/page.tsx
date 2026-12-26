@@ -1,13 +1,10 @@
-import { listPayments } from "@/server/services/payments.service";
-import { auth } from "@/auth";
-import { deletePaymentAction } from "@/server/actions/payments.actions";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
-import { GiroPaymentActions } from "@/components/payments/giro-payment-actions";
 import { AttachmentCell } from "@/components/payments/attachment-cell";
-import { getDict } from "@/lib/i18n/server";
-import { formatIDR } from "@/lib/currency";
-import { LinkButton } from "@/components/ui/link-button";
+import { GiroPaymentActions } from "@/components/payments/giro-payment-actions";
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
+import { ListFilters } from "@/components/ui/list-filters";
+import { Pager } from "@/components/ui/pager";
 import {
   Table,
   TableBody,
@@ -16,95 +13,125 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
+import { getDict } from "@/lib/i18n/server";
+import { readListFilter, type SearchParams } from "@/lib/list-params";
+import { deletePaymentAction } from "@/server/actions/payments.actions";
+import { listPayments } from "@/server/services/payments.service";
 
-export default async function PaymentsPage() {
-  const dict = await getDict();
-  const session = await auth();
-  const role = session?.user.role;
-  // The accountant (bookkeeper) and admin can remove a wrong payment and re-enter it.
-  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
-  const payments = await listPayments();
+const GIRO_BADGE = { CLEARED: "outline", BOUNCED: "destructive", PENDING: "secondary" } as const;
+
+export default async function PaymentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const [dict, params] = await Promise.all([getDict(), searchParams]);
+  const t = dict.payments;
+  const filter = readListFilter(params);
+  const { rows, total } = await listPayments(filter);
+  const filtered = !!(filter.q || filter.status || filter.from || filter.to);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">{dict.payments.title}</h1>
-        <LinkButton href="/payments/new">{dict.payments.newPayment}</LinkButton>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
+        <LinkButton href="/payments/new">{t.newPayment}</LinkButton>
       </div>
+      <ListFilters
+        placeholder={t.searchHint}
+        statuses={[
+          { id: "received", label: t.receiveFromCustomer },
+          { id: "paid", label: t.paySupplier },
+          { id: "giro", label: t.pendingGiros },
+        ]}
+      />
 
-      <Table>
+      <Table cards>
         <TableHeader>
           <TableRow>
             <TableHead>{dict.common.date}</TableHead>
-            <TableHead>{dict.common.type}</TableHead>
-            <TableHead>{dict.payments.party}</TableHead>
-            <TableHead>{dict.payments.method}</TableHead>
-            <TableHead>{dict.common.account}</TableHead>
-            <TableHead>{dict.payments.proof}</TableHead>
+            <TableHead>{t.party}</TableHead>
             <TableHead className="text-right">{dict.common.amount}</TableHead>
             <TableHead className="text-right">{dict.common.actions}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {payments.map((p) => (
-            <TableRow key={p.id}>
-              <TableCell>{p.date.toLocaleDateString("id-ID")}</TableCell>
-              <TableCell>
-                <Badge variant={p.type === "CUSTOMER_RECEIPT" ? "default" : "secondary"}>
-                  {p.type === "CUSTOMER_RECEIPT" ? dict.payments.received : dict.payments.paidOut}
-                </Badge>
-              </TableCell>
-              <TableCell>{p.customer?.name ?? p.supplier?.name ?? "—"}</TableCell>
-              <TableCell>
-                <span className="text-sm">{dict.payments.methodLabels[p.method] ?? p.method}</span>
-                {p.giroStatus && (
-                  <Badge
-                    variant={p.giroStatus === "CLEARED" ? "default" : p.giroStatus === "BOUNCED" ? "destructive" : "secondary"}
-                    className="ml-2"
-                  >
-                    {dict.payments.giroStatusLabels[p.giroStatus] ?? p.giroStatus}
-                  </Badge>
-                )}
-              </TableCell>
-              <TableCell className="text-muted-foreground">
-                {p.account.code} — {p.account.name}
-              </TableCell>
-              <TableCell>
-                <AttachmentCell paymentId={p.id} hasAttachment={!!p.attachmentPath} />
-              </TableCell>
-              <TableCell className="text-right">{formatIDR(p.amount)}</TableCell>
-              <TableCell className="text-right">
-                <div className="flex items-center justify-end gap-2">
-                  {p.type === "CUSTOMER_RECEIPT" && (
-                    <LinkButton
-                      href={`/payments/${p.id}/kwitansi`}
-                      variant="outline"
-                      size="xs"
+          {rows.map((p) => {
+            const date = p.date.toLocaleDateString("id-ID");
+            const party = p.customer?.name ?? p.supplier?.name ?? "—";
+            const received = p.type === "CUSTOMER_RECEIPT";
+            const details = [
+              t.methodLabels[p.method],
+              p.instrumentNumber,
+              p.giroStatus === "PENDING" &&
+                p.dueDate &&
+                fill(t.giroDue, { date: p.dueDate.toLocaleDateString("id-ID") }),
+              `${p.account.code} — ${p.account.name}`,
+              p.reference,
+            ];
+            return (
+              <TableRow key={p.id}>
+                <TableCell className="max-sm:hidden">{date}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium">{party}</span>
+                    <Badge
+                      variant={received ? "outline" : "secondary"}
+                      className={received ? "border-success/40 text-success" : undefined}
                     >
-                      {dict.reports.openKwitansi}
-                    </LinkButton>
-                  )}
-                  {p.giroStatus === "PENDING" && <GiroPaymentActions paymentId={p.id} />}
-                  {canManage && (
+                      {received ? t.received : t.paidOut}
+                    </Badge>
+                    {p.giroStatus && (
+                      <Badge variant={GIRO_BADGE[p.giroStatus]}>
+                        {t.giroStatusLabels[p.giroStatus]}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    <span className="sm:hidden">{date} · </span>
+                    {details.filter(Boolean).join(" · ")}
+                  </p>
+                </TableCell>
+                <TableCell className="text-right tabular-nums max-sm:self-start">
+                  {formatIDR(p.amount)}
+                </TableCell>
+                <TableCell className="max-sm:col-span-2">
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <AttachmentCell paymentId={p.id} hasAttachment={!!p.attachmentPath} />
+                    {received && (
+                      <LinkButton href={`/payments/${p.id}/kwitansi`} variant="outline" size="xs">
+                        {dict.reports.openKwitansi}
+                      </LinkButton>
+                    )}
+                    {p.giroStatus === "PENDING" && (
+                      <GiroPaymentActions
+                        paymentId={p.id}
+                        about={[party, p.instrumentNumber].filter(Boolean).join(" · ")}
+                        amount={Number(p.amount)}
+                      />
+                    )}
                     <ConfirmDeleteButton
                       action={deletePaymentAction.bind(null, p.id)}
-                      description={`${dict.payments.title}: ${p.customer?.name ?? p.supplier?.name ?? ""} — ${formatIDR(p.amount)}`}
+                      description={`${party} — ${formatIDR(p.amount)}, ${date}`}
                       size="xs"
                     />
-                  )}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-          {payments.length === 0 && (
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {rows.length === 0 && (
             <TableRow>
-              <TableCell colSpan={8} className="text-center text-muted-foreground">
-                {dict.payments.noPayments}
+              <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                {filtered ? dict.list.nothing : t.noPayments}
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
+      <Pager page={filter.page} total={total} params={params} />
     </div>
   );
 }

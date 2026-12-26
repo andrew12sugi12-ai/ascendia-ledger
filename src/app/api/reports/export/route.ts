@@ -5,17 +5,12 @@ import {
   buildSingleReport,
   type SingleReport,
 } from "@/server/services/excel-export.service";
-import { reportFirstOfMonth, reportToday } from "@/lib/report-dates";
+import { reportRange } from "@/lib/report-dates";
 
 export const runtime = "nodejs";
 
 const COMPANY = "PT Ascendia Agni Perkasa";
 const SINGLE: SingleReport[] = ["income", "balance", "cashflow", "performance"];
-
-function parseISO(value: string | null, fallback: string, endOfDay = false): Date {
-  const iso = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : fallback;
-  return new Date(`${iso}T${endOfDay ? "23:59:59" : "00:00:00"}`);
-}
 
 export async function GET(req: NextRequest) {
   // Defence in depth — middleware already gates /api, but never serve data unauthenticated.
@@ -24,8 +19,10 @@ export async function GET(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const type = sp.get("type") ?? "combined";
-  const start = parseISO(sp.get("start"), reportFirstOfMonth());
-  const end = parseISO(sp.get("end"), reportToday(), true);
+  const { startDate: start, endDate: end } = reportRange(
+    sp.get("start") ?? undefined,
+    sp.get("end") ?? undefined
+  );
   const monthTag = end.toLocaleDateString("id-ID", { month: "short", year: "numeric" }).replace(/\s/g, "_");
 
   let buffer: Buffer;

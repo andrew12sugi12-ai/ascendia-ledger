@@ -1,72 +1,67 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import {
-  employeeSchema,
   createRunSchema,
-  updateRunItemsSchema,
+  employeeSchema,
   postRunSchema,
-  type EmployeeFormInput,
+  updateRunItemsSchema,
   type CreateRunInput,
-  type UpdateRunItemsInput,
+  type EmployeeFormInput,
   type PostRunInput,
+  type UpdateRunItemsInput,
 } from "@/lib/validation/payroll";
-import {
-  createEmployee,
-  updateEmployee,
-  createPayrollRun,
-  updatePayrollRunItems,
-  postPayrollRun,
-} from "@/server/services/payroll.service";
-
-async function requireManage() {
-  const session = await auth();
-  const role = session?.user?.role;
-  if (!session?.user || (role !== "ADMIN" && role !== "BOOKKEEPER")) {
-    throw new Error("Not authorized");
-  }
-  return session.user;
-}
+import { mutate, requireAccounting } from "@/server/action";
+import * as payroll from "@/server/services/payroll.service";
 
 export async function createEmployeeAction(input: EmployeeFormInput) {
-  const user = await requireManage();
-  const parsed = employeeSchema.parse(input);
-  const res = await createEmployee(parsed, user.id);
-  revalidatePath("/liabilities/employees");
-  return { id: res.id };
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const { id } = await payroll.createEmployee(employeeSchema.parse(input), user.id);
+    return { id };
+  });
 }
 
 export async function updateEmployeeAction(id: string, input: EmployeeFormInput) {
-  await requireManage();
-  const parsed = employeeSchema.parse(input);
-  await updateEmployee(id, parsed);
-  revalidatePath("/liabilities/employees");
-  return { ok: true };
+  return mutate(async () => {
+    await requireAccounting();
+    await payroll.updateEmployee(id, employeeSchema.parse(input));
+    return { id };
+  });
 }
 
 export async function createPayrollRunAction(input: CreateRunInput) {
-  const user = await requireManage();
-  const parsed = createRunSchema.parse(input);
-  const res = await createPayrollRun({ ...parsed, createdById: user.id });
-  revalidatePath("/liabilities/payroll");
-  return res;
+  return mutate(async () => {
+    const user = await requireAccounting();
+    return payroll.createPayrollRun({ ...createRunSchema.parse(input), createdById: user.id });
+  });
 }
 
 export async function updatePayrollRunItemsAction(input: UpdateRunItemsInput) {
-  await requireManage();
-  const parsed = updateRunItemsSchema.parse(input);
-  await updatePayrollRunItems(parsed.runId, parsed.items);
-  revalidatePath(`/liabilities/payroll/${parsed.runId}`);
-  return { ok: true };
+  return mutate(async () => {
+    await requireAccounting();
+    const { runId, items } = updateRunItemsSchema.parse(input);
+    await payroll.updatePayrollRunItems(runId, items);
+  });
 }
 
 export async function postPayrollRunAction(input: PostRunInput) {
-  const user = await requireManage();
-  const parsed = postRunSchema.parse(input);
-  const res = await postPayrollRun({ ...parsed, createdById: user.id });
-  revalidatePath("/liabilities/payroll");
-  revalidatePath(`/liabilities/payroll/${parsed.runId}`);
-  revalidatePath("/journal-entries");
-  return res;
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await payroll.postPayrollRun({ ...postRunSchema.parse(input), createdById: user.id });
+  });
+}
+
+/** Take a posted month back out of the books, so that it can be corrected. */
+export async function reopenPayrollRunAction(runId: string) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await payroll.reopenPayrollRun(runId, user.id);
+  });
+}
+
+export async function deletePayrollRunAction(runId: string) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await payroll.deletePayrollRun(runId, user.id);
+  });
 }

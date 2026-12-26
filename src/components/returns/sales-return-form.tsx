@@ -1,22 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import { recordSalesReturnAction } from "@/server/actions/sales-return.actions";
-import { formatIDR } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { NumberInput } from "@/components/ui/number-input";
+import { useAction } from "@/components/use-action";
+import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
+import { businessToday } from "@/lib/report-dates";
+import { returnAmounts } from "@/lib/sale-return";
+import { recordSalesReturnAction } from "@/server/actions/sales-return.actions";
 
 type Line = {
   saleLineId: string;
@@ -26,124 +23,160 @@ type Line = {
   alreadyReturned: number;
   unitPrice: number;
 };
+type Amounts = { gross: number; net: number; ppn: number };
 
-export function SalesReturnForm({ saleId, lines }: { saleId: string; lines: Line[] }) {
-  const router = useRouter();
+export function SalesReturnForm({
+  saleId,
+  lines,
+  basis,
+  refundFrom,
+}: {
+  saleId: string;
+  lines: Line[];
+  /** What the sale charged, and what earlier returns gave back. */
+  basis: { sale: Amounts; prior: Amounts };
+  /** The account the money goes back out of; null when the customer simply owes less. */
+  refundFrom: string | null;
+}) {
   const { dict } = useI18n();
   const t = dict.returns;
+  const { run, go, busy } = useAction();
 
-  const [qty, setQty] = useState<Record<string, number>>({});
+  const [quantity, setQuantity] = useState<Record<string, number | undefined>>({});
   const [reason, setReason] = useState("");
   const [number, setNumber] = useState("");
   const [restock, setRestock] = useState(true);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [busy, setBusy] = useState(false);
+  const [date, setDate] = useState<Date | undefined>(businessToday);
 
-  const totalValue = lines.reduce((s, l) => s + (qty[l.saleLineId] || 0) * l.unitPrice, 0);
+  const gross = lines.reduce((sum, l) => sum + (quantity[l.saleLineId] ?? 0) * l.unitPrice, 0);
+  const { net, ppn } = returnAmounts(basis.sale, basis.prior, gross);
 
-  async function onSubmit() {
-    const returnLines = lines
-      .map((l) => ({ saleLineId: l.saleLineId, quantity: qty[l.saleLineId] || 0 }))
-      .filter((l) => l.quantity > 0);
-    if (returnLines.length === 0) return toast.error(t.nothingToReturn);
-    setBusy(true);
-    try {
-      const { id } = await recordSalesReturnAction({
-        saleId,
-        date: new Date(date),
-        reason,
-        number,
-        restock,
-        lines: returnLines,
-      });
-      toast.success(t.recorded);
-      router.push(`/returns/${id}`);
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setBusy(false);
-    }
+  function onSubmit() {
+    const returned = lines.flatMap((l) => {
+      const units = quantity[l.saleLineId] ?? 0;
+      return units > 0 ? [{ saleLineId: l.saleLineId, quantity: units }] : [];
+    });
+    if (returned.length === 0) return toast.error(t.nothingToReturn);
+    if (!date) return toast.error(t.pickDate);
+    run(
+      () => recordSalesReturnAction({ saleId, date, reason, number, restock, lines: returned }),
+      ({ id }) => {
+        toast.success(t.recorded);
+        go(`/returns/${id}`);
+      }
+    );
   }
 
   return (
     <div className="space-y-6">
       <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
         <div className="space-y-2">
-          <Label>{t.number}</Label>
-          <Input value={number} onChange={(e) => setNumber(e.target.value)} />
+          <Label htmlFor="return-number">{t.number}</Label>
+          <Input
+            id="return-number"
+            placeholder={dict.common.optional}
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+          />
         </div>
         <div className="space-y-2">
-          <Label>{dict.common.date}</Label>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          <Label htmlFor="return-date">{dict.common.date}</Label>
+          <DateInput id="return-date" value={date} onValueChange={setDate} />
         </div>
         <div className="space-y-2 sm:col-span-2">
-          <Label>{t.reason}</Label>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="rusak / salah kirim / tidak laku" />
+          <Label htmlFor="return-reason">{t.reason}</Label>
+          <Input
+            id="return-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={t.reasonPlaceholder}
+          />
         </div>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
-          <span>{t.restock}</span>
-        </label>
-        <p className="text-xs text-muted-foreground sm:col-span-2">{t.restockHelp}</p>
+        <div className="space-y-1 sm:col-span-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={restock}
+              onChange={(e) => setRestock(e.target.checked)}
+            />
+            {t.restock}
+          </label>
+          <p className="text-xs text-muted-foreground">{t.restockHelp}</p>
+        </div>
       </div>
 
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{dict.products.sku}</TableHead>
-            <TableHead>{dict.common.name}</TableHead>
-            <TableHead className="text-right">{t.sold}</TableHead>
-            <TableHead className="text-right">{t.alreadyReturned}</TableHead>
-            <TableHead className="text-right">{dict.sales.unitPrice}</TableHead>
-            <TableHead className="w-32 text-right">{t.qtyToReturn}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {lines.map((l) => {
-            const max = l.sold - l.alreadyReturned;
-            return (
-              <TableRow key={l.saleLineId}>
-                <TableCell className="font-mono">{l.sku}</TableCell>
-                <TableCell>{l.name}</TableCell>
-                <TableCell className="text-right">{l.sold}</TableCell>
-                <TableCell className="text-right">{l.alreadyReturned}</TableCell>
-                <TableCell className="text-right">{formatIDR(l.unitPrice)}</TableCell>
-                <TableCell>
-                  <Input
-                    type="number"
-                    min="0"
-                    max={max}
-                    className="text-right"
-                    value={qty[l.saleLineId] ?? ""}
-                    onChange={(e) =>
-                      setQty((s) => ({
-                        ...s,
-                        [l.saleLineId]: Math.min(max, Math.max(0, e.target.valueAsNumber || 0)),
-                      }))
-                    }
-                    disabled={max <= 0}
-                  />
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <ul className="divide-y rounded-md border">
+        {lines.map((l) => {
+          const left = l.sold - l.alreadyReturned;
+          return (
+            <li
+              key={l.saleLineId}
+              className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0 text-sm">
+                <p className="font-medium">{l.name}</p>
+                <p className="text-muted-foreground">
+                  <span className="font-mono text-xs">{l.sku}</span> · {formatIDR(l.unitPrice)}
+                </p>
+                <p className="text-muted-foreground">
+                  {t.sold}: {l.sold}
+                  {l.alreadyReturned > 0 && ` · ${t.alreadyReturned}: ${l.alreadyReturned}`}
+                </p>
+              </div>
+              <label className="flex shrink-0 items-center gap-3 text-sm">
+                {t.qtyToReturn}
+                <NumberInput
+                  className="w-24"
+                  disabled={left <= 0}
+                  value={quantity[l.saleLineId]}
+                  onValueChange={(units) =>
+                    setQuantity((now) => ({
+                      ...now,
+                      [l.saleLineId]: units && Math.min(left, Math.max(0, units)),
+                    }))
+                  }
+                />
+              </label>
+            </li>
+          );
+        })}
+      </ul>
 
-      <div className="flex items-center justify-between rounded-md border p-4 text-sm font-medium">
-        <span>{t.returnValue}</span>
-        <span>{formatIDR(totalValue)}</span>
+      <div className="ml-auto w-full max-w-sm space-y-2">
+        <dl className="space-y-1 rounded-md border p-4 text-sm tabular-nums">
+          <Row label={t.goodsValue} value={formatIDR(gross)} />
+          {basis.sale.net < basis.sale.gross && (
+            <Row label={t.discountShare} value={`−${formatIDR(gross - net)}`} />
+          )}
+          {basis.sale.ppn > 0 && <Row label={dict.sales.ppnLine} value={formatIDR(ppn)} />}
+          <div className="flex justify-between gap-4 border-t pt-1 text-base font-semibold">
+            <dt>{t.returnValue}</dt>
+            <dd>{formatIDR(net + ppn)}</dd>
+          </div>
+        </dl>
+        <p className="text-xs text-muted-foreground">
+          {refundFrom ? fill(t.refundFrom, { account: refundFrom }) : t.offDebt}
+        </p>
       </div>
 
       <div className="flex gap-2">
-        <Button onClick={onSubmit} disabled={busy || totalValue <= 0}>
+        <Button onClick={onSubmit} disabled={busy}>
           {busy ? dict.common.saving : t.record}
         </Button>
-        <Button type="button" variant="outline" onClick={() => router.push(`/sales/${saleId}`)}>
+        <Button type="button" variant="outline" onClick={() => go(`/sales/${saleId}`)}>
           {dict.common.cancel}
         </Button>
       </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }

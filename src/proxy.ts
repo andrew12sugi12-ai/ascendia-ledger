@@ -1,58 +1,47 @@
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authConfig } from "@/auth.config";
+import type { Role } from "@/generated/prisma";
 
 const { auth } = NextAuth(authConfig);
 
-// Paths a WAREHOUSE user may reach. Everything else is accounting/sales and is
-// walled off from them at the route — not just hidden in the sidebar — so typing
-// a URL can't get around it.
-const WAREHOUSE_ALLOWED = ["/warehouse", "/security", "/login"];
-const SALESMAN_ALLOWED = ["/salesman", "/communication", "/security", "/login"];
+const HOME: Record<Role, string> = {
+  ADMIN: "/dashboard",
+  BOOKKEEPER: "/dashboard",
+  WAREHOUSE: "/warehouse",
+  SALESMAN: "/salesman",
+};
 
-function pathAllowed(allowed: string[], pathname: string) {
-  return allowed.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-}
+// The only paths these roles may reach. Everything else is accounting/sales and is
+// walled off from them at the route — not just hidden in the sidebar — so typing
+// a URL can't get around it. (A claim's receipt is served to its owner only; the
+// route checks that.)
+const ONLY: Partial<Record<Role, string[]>> = {
+  WAREHOUSE: ["/warehouse", "/security", "/api/attachments/expense-requests"],
+  SALESMAN: ["/salesman", "/communication", "/security", "/api/attachments/expense-requests"],
+};
+// Bookkeepers have full accounting access EXCEPT the monthly reports.
+const NEVER: Partial<Record<Role, string[]>> = { BOOKKEEPER: ["/reports/monthly"] };
+
+const isUnder = (paths: string[], pathname: string) =>
+  paths.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 export default auth((req) => {
-  const isLoggedIn = !!req.auth;
-  const { pathname } = req.nextUrl;
-  const isLoginPage = pathname.startsWith("/login");
-  const role = req.auth?.user?.role;
+  const { pathname, search, origin } = req.nextUrl;
+  const isLogin = isUnder(["/login"], pathname);
+  const role = req.auth?.user.role;
 
-  if (!isLoggedIn && !isLoginPage) {
-    const loginUrl = new URL("/login", req.nextUrl.origin);
-    loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
+  if (!role) {
+    if (isLogin) return NextResponse.next();
+    const login = new URL("/login", origin);
+    login.searchParams.set("callbackUrl", pathname + search);
+    return NextResponse.redirect(login);
   }
-
-  const roleHome =
-    role === "WAREHOUSE" ? "/warehouse" : role === "SALESMAN" ? "/salesman" : "/dashboard";
-
-  if (isLoggedIn && isLoginPage) {
-    return NextResponse.redirect(new URL(roleHome, req.nextUrl.origin));
-  }
-
-  // Warehouse and salesman staff are each confined to their own area (plus their
-  // security page). Accounting is walled off at the route, not just the nav.
-  if (isLoggedIn && role === "WAREHOUSE" && !pathAllowed(WAREHOUSE_ALLOWED, pathname)) {
-    return NextResponse.redirect(new URL("/warehouse", req.nextUrl.origin));
-  }
-  if (isLoggedIn && role === "SALESMAN" && !pathAllowed(SALESMAN_ALLOWED, pathname)) {
-    return NextResponse.redirect(new URL("/salesman", req.nextUrl.origin));
-  }
-
-  // Bookkeepers have full accounting access EXCEPT the monthly reports, which are
-  // walled off at the route (not just hidden in the nav).
-  if (
-    isLoggedIn &&
-    role === "BOOKKEEPER" &&
-    (pathname === "/reports/monthly" || pathname.startsWith("/reports/monthly/"))
-  ) {
-    return NextResponse.redirect(new URL("/dashboard", req.nextUrl.origin));
-  }
-
-  return NextResponse.next();
+  const allowed =
+    !isLogin &&
+    (!ONLY[role] || isUnder(ONLY[role], pathname)) &&
+    !isUnder(NEVER[role] ?? [], pathname);
+  return allowed ? NextResponse.next() : NextResponse.redirect(new URL(HOME[role], origin));
 });
 
 export const config = {

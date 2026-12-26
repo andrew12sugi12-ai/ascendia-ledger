@@ -1,14 +1,15 @@
 import { notFound } from "next/navigation";
-import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
+import { getDict, getLocale } from "@/lib/i18n/server";
+import { monthName } from "@/lib/i18n/dates";
 import { getPayslip } from "@/server/services/payroll.service";
 import { formatIDR } from "@/lib/currency";
 import { terbilangRupiah } from "@/lib/terbilang";
+import type { Locale } from "@/lib/i18n/dictionaries";
 import { Letterhead } from "@/components/layout/letterhead";
 import { PrintButton } from "@/components/reports/print-button";
 
-const monthName = (y: number, m: number) =>
-  new Date(y, m - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+const periodOf = (run: { periodYear: number; periodMonth: number }, locale: Locale) =>
+  monthName(new Date(run.periodYear, run.periodMonth - 1, 1), locale);
 
 const fileSafe = (s: string) => s.replace(/[^\w.-]+/g, "-");
 
@@ -20,7 +21,7 @@ export async function generateMetadata({
   const { itemId } = await params;
   const item = await getPayslip(itemId);
   if (!item) return { title: "Slip Gaji" };
-  const period = monthName(item.payrollRun.periodYear, item.payrollRun.periodMonth);
+  const period = periodOf(item.payrollRun, await getLocale());
   return { title: `SlipGaji-${fileSafe(item.employeeName)}-${fileSafe(period)}` };
 }
 
@@ -30,14 +31,10 @@ export default async function PayslipPage({
   params: Promise<{ id: string; itemId: string }>;
 }) {
   const { id, itemId } = await params;
-  const session = await auth();
-  const role = session?.user.role;
-  if (role !== "ADMIN" && role !== "BOOKKEEPER") notFound();
-
-  const dict = await getDict();
+  const [dict, locale, item] = await Promise.all([getDict(), getLocale(), getPayslip(itemId)]);
   const t = dict.payroll;
-  const item = await getPayslip(itemId);
-  if (!item || item.payrollRunId !== id) notFound();
+  // A draft can still change, so there is nothing to hand out yet.
+  if (!item || item.payrollRunId !== id || item.payrollRun.status !== "POSTED") notFound();
 
   const gross = Number(item.grossSalary);
   const allowances = Number(item.allowances);
@@ -49,7 +46,7 @@ export default async function PayslipPage({
 
   const totalEarnings = gross + allowances + bonus;
   const totalDeductions = bpjs + pph21 + other;
-  const period = monthName(item.payrollRun.periodYear, item.payrollRun.periodMonth);
+  const period = periodOf(item.payrollRun, locale);
 
   const earnings = [
     { label: t.gross, amount: gross },
@@ -65,7 +62,7 @@ export default async function PayslipPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end gap-2 print:hidden">
+      <div className="flex flex-wrap justify-end gap-2 print:hidden">
         <PrintButton />
       </div>
 

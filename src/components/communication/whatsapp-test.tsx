@@ -5,12 +5,14 @@ import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAction } from "@/components/use-action";
 import { sendWhatsAppTestAction } from "@/server/actions/communication.actions";
 
-// Admin-only "Test WhatsApp" card: confirms the active provider's connection by
-// sending a test message. Shows which provider is active and the configured
-// sender (so a wrong value is obvious), and surfaces the provider's real error
-// when a send fails. The Meta-only phone-number-ID override is hidden on Twilio.
+/**
+ * For the admin: sends a test message, to see whether WhatsApp is connected. It
+ * names the provider and the sender in use, so that a wrong setting stands out,
+ * and leaves the provider's own words for an error on the screen.
+ */
 export function WhatsAppTest({
   apiConfigured,
   provider,
@@ -20,80 +22,58 @@ export function WhatsAppTest({
   provider: "meta" | "twilio" | "gupshup";
   configuredSender: string | null;
 }) {
-  const { dict } = useI18n();
-  const t = dict.communication;
+  const t = useI18n().dict.communication;
+  const { run, busy } = useAction();
   const [phone, setPhone] = useState("");
   const [phoneId, setPhoneId] = useState("");
-  const [sending, setSending] = useState(false);
-  const [lastError, setLastError] = useState<string | null>(null);
-
-  async function send() {
-    const to = phone.trim();
-    if (!to) return;
-    setSending(true);
-    setLastError(null);
-    try {
-      const res = await sendWhatsAppTestAction(to, phoneId.trim() || undefined);
-      if (res.ok) {
-        toast.success(t.testSent);
-      } else if (res.reason === "not_configured") {
-        toast.error(t.testNotConfigured);
-        setLastError(t.testNotConfigured);
-      } else if (res.reason === "no_phone") {
-        toast.error(t.noPhone);
-      } else if (res.reason === "not_authorized") {
-        toast.error(dict.common.somethingWentWrong);
-      } else {
-        const msg = res.message ?? t.sendFailed;
-        toast.error(msg);
-        setLastError(msg);
-      }
-    } catch {
-      toast.error(t.sendFailed);
-    } finally {
-      setSending(false);
-    }
-  }
+  const [error, setError] = useState("");
 
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <h2 className="text-sm font-semibold">{t.testTitle}</h2>
-      <p className="mt-1 text-xs text-muted-foreground">{t.testHelp}</p>
-
-      <p className="mt-2 text-xs text-muted-foreground">
-        {t.testProvider}: <span className="font-mono uppercase">{provider}</span>
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {t.testConfiguredId}:{" "}
-        <span className="font-mono">{configuredSender || t.testNone}</span>
-      </p>
-      {!apiConfigured && (
-        <p className="mt-1 text-xs font-medium text-amber-600">{t.testNotConfigured}</p>
-      )}
-
-      <div className="mt-3 grid gap-2 sm:max-w-md">
-        <Input
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder={t.testPhonePlaceholder}
-          inputMode="numeric"
-        />
-        {provider === "meta" && (
+    <details className="rounded-lg border bg-card p-4">
+      <summary className="cursor-pointer text-sm font-medium">{t.testTitle}</summary>
+      <div className="mt-3 max-w-2xl space-y-3 text-xs text-muted-foreground">
+        <p>{t.testHelp}</p>
+        <p>
+          {t.testProvider}: <span className="font-mono uppercase">{provider}</span>
+          <br />
+          {t.testConfiguredId}:{" "}
+          <span className="font-mono">{configuredSender || t.testNone}</span>
+        </p>
+        {!apiConfigured && <p className="font-medium text-warning">{t.testNotConfigured}</p>}
+        <form
+          className="grid max-w-md gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setError("");
+            run(
+              () => sendWhatsAppTestAction(phone, phoneId || undefined),
+              () => toast.success(t.testSent),
+              (reason) => setError(reason.message)
+            );
+          }}
+        >
           <Input
-            value={phoneId}
-            onChange={(e) => setPhoneId(e.target.value)}
-            placeholder={t.testPhoneIdPlaceholder}
-            inputMode="numeric"
+            type="tel"
+            aria-label={t.testPhonePlaceholder}
+            placeholder={t.testPhonePlaceholder}
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
           />
-        )}
-        <Button onClick={send} disabled={sending || !phone.trim()} className="justify-self-start">
-          {sending ? dict.common.loading : t.testSend}
-        </Button>
+          {provider === "meta" && (
+            <Input
+              inputMode="numeric"
+              aria-label={t.testPhoneIdPlaceholder}
+              placeholder={t.testPhoneIdPlaceholder}
+              value={phoneId}
+              onChange={(e) => setPhoneId(e.target.value)}
+            />
+          )}
+          <Button type="submit" disabled={busy || !phone.trim()} className="justify-self-start">
+            {t.testSend}
+          </Button>
+        </form>
+        {error && <p className="wrap-anywhere text-destructive">{error}</p>}
       </div>
-
-      {lastError && (
-        <p className="mt-2 break-words text-xs text-destructive">{lastError}</p>
-      )}
-    </div>
+    </details>
   );
 }

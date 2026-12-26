@@ -46,7 +46,7 @@ export default async function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
           <I18nProvider locale={locale}>
             {children}
-            <Toaster />
+            <Toaster position="top-center" />
           </I18nProvider>
         </ThemeProvider>
       </body>

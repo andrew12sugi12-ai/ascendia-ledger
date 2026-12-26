@@ -1,21 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus, Trash2 } from "lucide-react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import { Trash2 } from "lucide-react";
-
-import { journalEntrySchema, type JournalEntryInput } from "@/lib/validation/journal";
-import { createJournalEntryAction } from "@/server/actions/journal.actions";
-import { updateJournalEntryAction } from "@/server/actions/admin.actions";
-import { formatIDR } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { DateInput } from "@/components/ui/date-input";
 import {
+  Field,
   Form,
   FormControl,
   FormField,
@@ -23,257 +17,187 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import type { Option } from "@/components/ui/option-select";
+import { SearchSelect } from "@/components/ui/search-select";
+import { useAction } from "@/components/use-action";
+import { formatIDR } from "@/lib/currency";
+import { businessToday } from "@/lib/report-dates";
+import { cn } from "@/lib/utils";
+import { journalEntrySchema, type JournalEntryInput } from "@/lib/validation/journal";
+import { createJournalEntryAction, updateJournalEntryAction } from "@/server/actions/journal.actions";
 
-type AccountOption = { id: string; code: string; name: string };
+const EMPTY_LINE = { accountId: "", debit: 0, credit: 0, description: "" };
+const COLUMNS =
+  "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_9.5rem_2rem]";
 
 export function JournalEntryForm({
   accounts,
-  entryId,
-  defaultValues,
+  entry,
 }: {
-  accounts: AccountOption[];
-  entryId?: string;
-  defaultValues?: JournalEntryInput;
+  accounts: Option[];
+  /** The entry being edited. */
+  entry?: { id: string; values: JournalEntryInput };
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const t = dict.journal;
+  const { run, go, busy } = useAction();
 
   const form = useForm<JournalEntryInput>({
     resolver: zodResolver(journalEntrySchema),
-    defaultValues: defaultValues ?? {
-      date: new Date(),
+    defaultValues: entry?.values ?? {
+      date: businessToday(),
       memo: "",
       reference: "",
-      lines: [
-        { accountId: "", debit: 0, credit: 0, description: "" },
-        { accountId: "", debit: 0, credit: 0, description: "" },
-      ],
+      lines: [EMPTY_LINE, EMPTY_LINE],
     },
   });
-
-  const { fields, append, remove } = useFieldArray({
-    control: form.control,
-    name: "lines",
-  });
-
-  const accountItems = Object.fromEntries(
-    accounts.map((account) => [account.id, `${account.code} — ${account.name}`])
-  );
+  const { control } = form;
+  const { fields, append, remove } = useFieldArray({ control, name: "lines" });
 
   const lines = form.watch("lines");
-  const totalDebit = lines.reduce((sum, l) => sum + (Number(l.debit) || 0), 0);
-  const totalCredit = lines.reduce((sum, l) => sum + (Number(l.credit) || 0), 0);
+  const totalDebit = lines.reduce((sum, l) => sum + (l.debit || 0), 0);
+  const totalCredit = lines.reduce((sum, l) => sum + (l.credit || 0), 0);
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.01 && totalDebit > 0;
 
-  async function onSubmit(values: JournalEntryInput) {
-    setIsSubmitting(true);
-    try {
-      const result = entryId
-        ? await updateJournalEntryAction(entryId, values)
-        : await createJournalEntryAction(values);
-      toast.success(entryId ? dict.common.saveChanges : dict.journal.entryCreated);
-      router.push(`/journal-entries/${result.id}`);
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
+  const onSubmit = (values: JournalEntryInput) =>
+    run(
+      () => (entry ? updateJournalEntryAction(entry.id, values) : createJournalEntryAction(values)),
+      ({ id }) => {
+        toast.success(entry ? t.entryUpdated : t.entryCreated);
+        go(`/journal-entries/${id}`);
+      }
+    );
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-3">
-          <FormField
-            control={form.control}
-            name="date"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.common.date}</FormLabel>
-                <FormControl>
-                  <Input
-                    type="date"
-                    value={
-                      field.value instanceof Date
-                        ? field.value.toISOString().slice(0, 10)
-                        : field.value
-                    }
-                    onChange={(e) => field.onChange(new Date(e.target.value))}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
+          <Field control={control} name="date" label={dict.common.date}>
+            {(field) => (
+              <DateInput ref={field.ref} value={field.value} onValueChange={field.onChange} />
             )}
-          />
-          <FormField
-            control={form.control}
-            name="reference"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.common.reference}</FormLabel>
-                <FormControl>
-                  <Input placeholder={dict.common.optional} {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="memo"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>{dict.common.memo}</FormLabel>
-                <FormControl>
-                  <Input placeholder={dict.common.optional} {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          </Field>
+          <Field control={control} name="reference" label={dict.common.reference}>
+            {(field) => <Input placeholder={dict.common.optional} {...field} />}
+          </Field>
+          <Field control={control} name="memo" label={dict.common.memo}>
+            {(field) => <Input placeholder={dict.common.optional} {...field} />}
+          </Field>
         </div>
 
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-64">{dict.common.account}</TableHead>
-              <TableHead>{dict.common.description}</TableHead>
-              <TableHead className="w-40 text-right">{dict.common.debit}</TableHead>
-              <TableHead className="w-40 text-right">{dict.common.credit}</TableHead>
-              <TableHead className="w-10" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {fields.map((field, index) => (
-              <TableRow key={field.id}>
-                <TableCell>
-                  <FormField
-                    control={form.control}
-                    name={`lines.${index}.accountId`}
-                    render={({ field: f }) => (
-                      <Select
-                        items={accountItems}
-                        value={f.value}
-                        onValueChange={(value) => f.onChange(value)}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder={dict.journal.selectAccount} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {accounts.map((account) => (
-                            <SelectItem key={account.id} value={account.id}>
-                              {account.code} — {account.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                </TableCell>
-                <TableCell>
-                  <FormField
-                    control={form.control}
-                    name={`lines.${index}.description`}
-                    render={({ field: f }) => <Input placeholder={dict.common.optional} {...f} />}
-                  />
-                </TableCell>
-                <TableCell>
-                  <FormField
-                    control={form.control}
-                    name={`lines.${index}.debit`}
-                    render={({ field: f }) => (
-                      <CurrencyInput
-                        value={f.value}
-                        onValueChange={(v) => {
-                          f.onChange(v ?? 0);
-                          if ((v ?? 0) > 0) form.setValue(`lines.${index}.credit`, 0);
-                        }}
+        <div className="space-y-3">
+          <div
+            className={cn(
+              "hidden gap-3 border-b pb-2 text-sm font-medium text-muted-foreground sm:grid",
+              COLUMNS
+            )}
+          >
+            <span>{dict.common.account}</span>
+            <span>{dict.common.description}</span>
+            <span className="text-right">{dict.common.debit}</span>
+            <span className="text-right">{dict.common.credit}</span>
+          </div>
+          {fields.map((row, i) => (
+            <div key={row.id} className={cn("grid items-start gap-3 border-b pb-3", COLUMNS)}>
+              <FormField
+                control={control}
+                name={`lines.${i}.accountId`}
+                render={({ field }) => (
+                  <FormItem className="col-span-3 gap-1 sm:col-span-1">
+                    <FormLabel className="sr-only">{dict.common.account}</FormLabel>
+                    <FormControl>
+                      <SearchSelect
+                        ref={field.ref}
+                        options={accounts}
+                        placeholder={t.selectAccount}
+                        value={field.value}
+                        onValueChange={field.onChange}
                       />
-                    )}
-                  />
-                </TableCell>
-                <TableCell>
-                  <FormField
-                    control={form.control}
-                    name={`lines.${index}.credit`}
-                    render={({ field: f }) => (
-                      <CurrencyInput
-                        value={f.value}
-                        onValueChange={(v) => {
-                          f.onChange(v ?? 0);
-                          if ((v ?? 0) > 0) form.setValue(`lines.${index}.debit`, 0);
-                        }}
-                      />
-                    )}
-                  />
-                </TableCell>
-                <TableCell>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    disabled={fields.length <= 2}
-                    onClick={() => remove(index)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => append({ accountId: "", debit: 0, credit: 0, description: "" })}
-        >
-          {dict.common.addLine}
-        </Button>
-
-        <div className="flex items-center justify-end gap-6 rounded-md border p-4 text-sm">
-          <div>
-            {dict.journal.totalDebit}: <span className="font-medium">{formatIDR(totalDebit)}</span>
-          </div>
-          <div>
-            {dict.journal.totalCredit}: <span className="font-medium">{formatIDR(totalCredit)}</span>
-          </div>
-          <div className={isBalanced ? "text-green-600" : "text-destructive"}>
-            {isBalanced ? dict.journal.balanced : dict.journal.notBalanced}
-          </div>
+                    </FormControl>
+                    <FormMessage className="text-xs" />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={control}
+                name={`lines.${i}.description`}
+                render={({ field }) => (
+                  <FormItem className="col-span-3 gap-1 sm:col-span-1">
+                    <FormLabel className="sr-only">{dict.common.description}</FormLabel>
+                    <FormControl>
+                      <Input placeholder={dict.common.description} {...field} />
+                    </FormControl>
+                  </FormItem>
+                )}
+              />
+              {(["debit", "credit"] as const).map((side) => (
+                <FormField
+                  key={side}
+                  control={control}
+                  name={`lines.${i}.${side}`}
+                  render={({ field }) => (
+                    <FormItem className="gap-1">
+                      <FormLabel className="text-xs text-muted-foreground sm:sr-only">
+                        {dict.common[side]}
+                      </FormLabel>
+                      <FormControl>
+                        <CurrencyInput
+                          ref={field.ref}
+                          value={field.value}
+                          onValueChange={(v) => {
+                            field.onChange(v ?? 0);
+                            // A line is one or the other.
+                            if (v) form.setValue(`lines.${i}.${side === "debit" ? "credit" : "debit"}`, 0);
+                          }}
+                        />
+                      </FormControl>
+                      <FormMessage className="text-xs" />
+                    </FormItem>
+                  )}
+                />
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="self-end sm:self-start"
+                aria-label={dict.common.removeLine}
+                disabled={fields.length <= 2}
+                onClick={() => remove(i)}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" size="sm" onClick={() => append(EMPTY_LINE)}>
+            <Plus className="size-4" />
+            {dict.common.addLine}
+          </Button>
         </div>
 
-        {form.formState.errors.lines?.root?.message && (
-          <p className="text-sm text-destructive">{form.formState.errors.lines.root.message}</p>
-        )}
+        <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 rounded-md border p-4 text-sm">
+          <p>
+            {t.totalDebit}: <span className="font-medium tabular-nums">{formatIDR(totalDebit)}</span>
+          </p>
+          <p>
+            {t.totalCredit}:{" "}
+            <span className="font-medium tabular-nums">{formatIDR(totalCredit)}</span>
+          </p>
+          <p className={cn("font-medium", isBalanced ? "text-success" : "text-destructive")}>
+            {isBalanced ? t.balanced : t.notBalanced}
+          </p>
+        </div>
 
         <div className="flex gap-2">
-          <Button type="submit" disabled={isSubmitting || !isBalanced}>
-            {isSubmitting
-              ? dict.common.saving
-              : entryId
-                ? dict.common.saveChanges
-                : dict.journal.createEntry}
+          <Button type="submit" disabled={busy || !isBalanced}>
+            {busy ? dict.common.saving : entry ? dict.common.saveChanges : t.createEntry}
           </Button>
-          <Button type="button" variant="outline" onClick={() => router.push("/journal-entries")}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => go(entry ? `/journal-entries/${entry.id}` : "/journal-entries")}
+          >
             {dict.common.cancel}
           </Button>
         </div>

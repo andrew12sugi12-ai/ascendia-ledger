@@ -7,6 +7,7 @@ import {
 } from "@/lib/whatsapp";
 import { waPhone } from "@/lib/phone";
 import { docPdfUrl } from "@/lib/doc-token";
+import { getSaleDocument } from "@/server/services/communication.service";
 
 const idMoney = new Intl.NumberFormat("id-ID");
 const idDate = new Intl.DateTimeFormat("id-ID", {
@@ -107,23 +108,14 @@ export async function sendInvoiceNotice(saleId: string, userId?: string): Promis
     const templateName = templateNameForKind("invoice");
     if (!templateName) return;
 
-    const sale = await prisma.sale.findUnique({
-      where: { id: saleId },
-      select: {
-        reference: true,
-        dueDate: true,
-        totalAmount: true,
-        ppnAmount: true,
-        customer: { select: { id: true, name: true, phone: true } },
-      },
-    });
-    if (!sale?.customer) return;
+    const sale = await getSaleDocument(saleId);
+    if (!sale) return;
     const to = waPhone(sale.customer.phone);
     if (!to) return;
 
-    const name = sale.customer.name;
-    const invoiceNo = sale.reference || saleId.slice(0, 8).toUpperCase();
-    const amount = idMoney.format(Math.round(Number(sale.totalAmount) + Number(sale.ppnAmount)));
+    const { name } = sale.customer;
+    const { invoiceNo } = sale;
+    const amount = idMoney.format(Math.round(sale.amount));
     const due = sale.dueDate ? idDate.format(sale.dueDate) : "-";
     const docLink = docPdfUrl("invoice", saleId);
 

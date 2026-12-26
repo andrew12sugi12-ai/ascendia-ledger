@@ -1,21 +1,33 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
-import { createUserSchema, type CreateUserInput } from "@/lib/validation/user";
-import * as usersService from "@/server/services/users.service";
-
-async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") {
-    throw new Error("Only admins can manage users");
-  }
-  return session.user;
-}
+import {
+  createUserSchema,
+  resetPasswordSchema,
+  updateUserSchema,
+  type CreateUserInput,
+  type ResetPasswordInput,
+  type UpdateUserInput,
+} from "@/lib/validation/user";
+import { mutate, requireAdmin } from "@/server/action";
+import * as users from "@/server/services/users.service";
 
 export async function createUserAction(input: CreateUserInput) {
-  await requireAdmin();
-  const parsed = createUserSchema.parse(input);
-  await usersService.createUser(parsed);
-  revalidatePath("/users");
+  return mutate(async () => {
+    const admin = await requireAdmin();
+    await users.createUser(createUserSchema.parse(input), admin.id);
+  });
+}
+
+export async function updateUserAction(id: string, input: UpdateUserInput) {
+  return mutate(async () => {
+    const admin = await requireAdmin();
+    await users.updateUser(id, updateUserSchema.parse(input), admin.id);
+  });
+}
+
+export async function resetPasswordAction(id: string, input: ResetPasswordInput) {
+  return mutate(async () => {
+    const admin = await requireAdmin();
+    await users.resetUserPassword(id, resetPasswordSchema.parse(input).password, admin.id);
+  });
 }

@@ -1,9 +1,5 @@
 import { redirect } from "next/navigation";
-import { getDict } from "@/lib/i18n/server";
 import { auth } from "@/auth";
-import { listUsers } from "@/server/services/users.service";
-import { CreateUserDialog } from "@/components/users/create-user-dialog";
-import { EditUserDialog, ResetPasswordDialog } from "@/components/users/user-actions";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -13,63 +9,54 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { CreateUserDialog } from "@/components/users/create-user-dialog";
+import { UserActions } from "@/components/users/user-actions";
+import { getDict } from "@/lib/i18n/server";
+import { listUsers } from "@/server/services/users.service";
 
 export default async function UsersPage() {
-  const dict = await getDict();
   const session = await auth();
-  if (session?.user.role !== "ADMIN") {
-    redirect("/dashboard");
-  }
-
-  const users = await listUsers();
+  if (session?.user.role !== "ADMIN") redirect("/dashboard");
+  const [dict, users] = await Promise.all([getDict(), listUsers()]);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{dict.users.title}</h1>
         <CreateUserDialog />
       </div>
 
-      <Table>
+      <Table cards>
         <TableHeader>
           <TableRow>
             <TableHead>{dict.common.name}</TableHead>
-            <TableHead>{dict.common.email}</TableHead>
             <TableHead>{dict.users.role}</TableHead>
-            <TableHead>{dict.common.status}</TableHead>
             <TableHead>{dict.users.created}</TableHead>
-            <TableHead className="text-right">{dict.common.actions}</TableHead>
+            <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {users.map((user) => (
             <TableRow key={user.id}>
-              <TableCell>{user.name}</TableCell>
-              <TableCell>{user.email}</TableCell>
-              <TableCell>
-                <Badge variant={user.role === "ADMIN" ? "default" : "secondary"}>
-                  {user.role}
-                </Badge>
+              <TableCell className="wrap-anywhere whitespace-normal">
+                <span className="font-medium">{user.name}</span>
+                <span className="block text-xs text-muted-foreground">{user.email}</span>
               </TableCell>
               <TableCell>
-                <Badge variant={user.isActive ? "default" : "secondary"}>
-                  {user.isActive ? dict.common.active : dict.common.inactive}
-                </Badge>
+                <div className="flex flex-wrap gap-1">
+                  <Badge variant={user.role === "ADMIN" ? "default" : "secondary"}>
+                    {dict.roles[user.role]}
+                  </Badge>
+                  {!user.isActive && <Badge variant="outline">{dict.common.inactive}</Badge>}
+                </div>
               </TableCell>
-              <TableCell>{user.createdAt.toLocaleDateString("id-ID")}</TableCell>
-              <TableCell className="text-right">
-                <EditUserDialog
+              <TableCell className="max-sm:hidden">
+                {user.createdAt.toLocaleDateString("id-ID")}
+              </TableCell>
+              <TableCell className="max-sm:col-span-2">
+                <UserActions
+                  id={user.id}
                   user={{
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    role: user.role,
-                    isActive: user.isActive,
-                  }}
-                />
-                <ResetPasswordDialog
-                  user={{
-                    id: user.id,
                     name: user.name,
                     email: user.email,
                     role: user.role,

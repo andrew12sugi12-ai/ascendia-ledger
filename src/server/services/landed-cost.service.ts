@@ -1,10 +1,23 @@
 import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
-import { createJournalEntry } from "@/server/services/journal.service";
-import { PPN_ACCOUNTS } from "@/lib/company";
+import { UserError } from "@/server/errors";
+import { logAudit } from "@/server/services/audit.service";
+import { createJournalEntry, postStockDifference } from "@/server/services/journal.service";
+import { lockRow } from "@/server/services/locks";
+import { assertPeriodOpen } from "@/server/services/period.service";
+import { postingAccounts } from "@/server/services/posting-accounts";
+import {
+  openStock,
+  round2,
+  saveStock,
+  splitAmount,
+  type StockBook,
+} from "@/server/services/stock.service";
 
-const INVENTORY_ACCOUNT_CODE = "1200";
-const COGS_ACCOUNT_CODE = "5000";
+type Tx = Prisma.TransactionClient;
+type Decimal = Prisma.Decimal;
+const D = Prisma.Decimal;
+const ZERO = new D(0);
 
 export type LandedCostInput = {
   purchaseId: string;
@@ -27,16 +40,50 @@ export type LandedCostInput = {
   createdById: string;
 };
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100;
+/**
+ * Spread an import cost over the chosen goods in proportion to what they cost (by
+ * quantity when they were free). The share of units still on the shelf raises the
+ * value of the stock; the share of units already sold is HPP.
+ */
+export function allocateLandedCost(
+  lines: { productId: string; quantity: Decimal; lineTotal: Decimal }[],
+  onHandOf: (productId: string) => Decimal,
+  total: Decimal
+) {
+  // A product may be on several lines; its stock can only be counted once.
+  const goods = new Map<string, { quantity: Decimal; value: Decimal }>();
+  for (const l of lines) {
+    const now = goods.get(l.productId) ?? { quantity: ZERO, value: ZERO };
+    goods.set(l.productId, {
+      quantity: now.quantity.plus(l.quantity),
+      value: now.value.plus(l.lineTotal),
+    });
+  }
+  const list = [...goods].map(([productId, g]) => ({ productId, ...g }));
+  const free = list.every((g) => g.value.isZero());
+  const shares = splitAmount(
+    total,
+    list.map((g) => (free ? g.quantity : g.value))
+  );
+  return list.map((g, i) => {
+    const onHand = D.max(onHandOf(g.productId), 0);
+    const toInventory = round2(shares[i].times(D.min(onHand.div(g.quantity), 1)));
+    return { ...g, onHand, allocated: shares[i], toInventory, toCOGS: shares[i].minus(toInventory) };
+  });
 }
 
-/**
- * Preview the allocation without writing anything. Spreads `totalCost` across
- * the selected purchase lines in proportion to each line's purchase value, then
- * splits each line's share between COGS (units already sold) and Inventory
- * (units still on hand, which also get their unit cost raised).
- */
+function pickLines<T extends { id: string }>(lines: T[], selectedLineIds: string[]): T[] {
+  const selected = lines.filter((l) => selectedLineIds.includes(l.id));
+  if (selected.length === 0) {
+    throw new UserError(
+      "Select at least one product the import costs apply to",
+      "Pilih minimal satu produk yang kena biaya impor ini"
+    );
+  }
+  return selected;
+}
+
+/** What recording this cost would do, without writing anything. */
 export async function previewLandedCost(input: {
   purchaseId: string;
   selectedLineIds: string[];
@@ -44,182 +91,266 @@ export async function previewLandedCost(input: {
 }) {
   const purchase = await prisma.purchase.findUniqueOrThrow({
     where: { id: input.purchaseId },
-    include: { lines: { include: { product: true } } },
+    include: { lines: { orderBy: { id: "asc" }, include: { product: true } } },
   });
+  const selected = pickLines(purchase.lines, input.selectedLineIds);
+  const products = new Map(selected.map((l) => [l.productId, l.product]));
+  const total = round2(new D(input.totalCost));
+  const parts = allocateLandedCost(selected, (id) => products.get(id)!.quantityOnHand, total);
 
-  const selected = purchase.lines.filter((l) => input.selectedLineIds.includes(l.id));
-  if (selected.length === 0) {
-    throw new Error("Select at least one product the cost applies to");
-  }
-
-  const totalValue = selected.reduce((s, l) => s + Number(l.lineTotal), 0);
-  if (totalValue <= 0) {
-    throw new Error("Selected products have no value to allocate against");
-  }
-
-  const total = round2(input.totalCost);
-  let allocatedSoFar = 0;
-
-  const rows = selected.map((line, idx) => {
-    const lineValue = Number(line.lineTotal);
-    // Last line absorbs the rounding remainder so the parts sum exactly to total.
-    const allocated =
-      idx === selected.length - 1
-        ? round2(total - allocatedSoFar)
-        : round2((total * lineValue) / totalValue);
-    allocatedSoFar += allocated;
-
-    const purchasedQty = Number(line.quantity);
-    const onHand = Number(line.product.quantityOnHand);
-    // Fraction of this shipment's units assumed still in stock (capped at 1).
-    const unsoldFraction = purchasedQty > 0 ? Math.min(1, onHand / purchasedQty) : 0;
-    const toInventory = round2(allocated * unsoldFraction);
-    const toCOGS = round2(allocated - toInventory);
-    const oldUnitCost = Number(line.product.unitCost);
-    const newUnitCost =
-      onHand > 0 && toInventory > 0 ? round2((onHand * oldUnitCost + toInventory) / onHand) : oldUnitCost;
-
+  const rows = parts.map((p) => {
+    const product = products.get(p.productId)!;
+    const raised = p.onHand.greaterThan(0)
+      ? round2(product.unitCost.plus(p.toInventory.div(p.onHand)))
+      : product.unitCost;
     return {
-      purchaseLineId: line.id,
-      productId: line.productId,
-      sku: line.product.sku,
-      name: line.product.name,
-      lineValue,
-      allocated,
-      purchasedQty,
-      onHand,
-      toInventory,
-      toCOGS,
-      oldUnitCost,
-      newUnitCost,
+      productId: p.productId,
+      sku: product.sku,
+      name: product.name,
+      lineValue: p.value.toNumber(),
+      allocated: p.allocated.toNumber(),
+      purchasedQty: p.quantity.toNumber(),
+      onHand: p.onHand.toNumber(),
+      toInventory: p.toInventory.toNumber(),
+      toCOGS: p.toCOGS.toNumber(),
+      oldUnitCost: product.unitCost.toNumber(),
+      newUnitCost: raised.toNumber(),
     };
   });
-
-  const totalToInventory = round2(rows.reduce((s, r) => s + r.toInventory, 0));
-  const totalToCOGS = round2(rows.reduce((s, r) => s + r.toCOGS, 0));
-
-  return { rows, total, totalToInventory, totalToCOGS };
+  const sum = (pick: (p: (typeof parts)[number]) => Decimal) =>
+    parts.reduce((s, p) => s.plus(pick(p)), ZERO).toNumber();
+  return {
+    rows,
+    total: total.toNumber(),
+    totalToInventory: sum((p) => p.toInventory),
+    totalToCOGS: sum((p) => p.toCOGS),
+  };
 }
+
+const AUDIT_ACTION = "RECORD_LANDED_COST";
+
+/** How a cost was spread, kept in the audit log so that it can be undone exactly. */
+type Allocation = {
+  productId: string;
+  toInventory: Decimal;
+  /** Units on the shelf that shared `toInventory`. */
+  onHand: Decimal;
+};
 
 export async function recordLandedCost(input: LandedCostInput) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "Purchase", input.purchaseId);
     const purchase = await tx.purchase.findUniqueOrThrow({
       where: { id: input.purchaseId },
-      include: { lines: { include: { product: true } } },
+      include: { lines: { orderBy: { id: "asc" } }, supplier: { select: { name: true } } },
     });
 
-    const selected = purchase.lines.filter((l) => input.selectedLineIds.includes(l.id));
-    const totalValue = selected.reduce((s, l) => s + Number(l.lineTotal), 0);
-
-    const freight = round2(input.freight ?? 0);
-    const insurance = round2(input.insurance ?? 0);
-    const beaMasuk = round2(input.beaMasuk ?? 0);
-    const ppnImpor = round2(input.ppnImpor ?? 0);
-    if (freight < 0 || insurance < 0 || beaMasuk < 0 || ppnImpor < 0) {
-      throw new Error("Amounts cannot be negative");
+    const amount = (n: number | undefined) => round2(new D(n ?? 0));
+    const freight = amount(input.freight);
+    const insurance = amount(input.insurance);
+    const beaMasuk = amount(input.beaMasuk);
+    const ppnImpor = amount(input.ppnImpor);
+    if ([freight, insurance, beaMasuk, ppnImpor].some((a) => a.isNegative())) {
+      throw new UserError("Amount cannot be negative", "Jumlah tidak boleh minus");
     }
-    // All of freight + insurance + bea masuk are costs of the goods and get
-    // allocated into inventory/COGS; PPN Impor is handled separately.
-    const total = round2(freight + insurance + beaMasuk);
-    if (total + ppnImpor <= 0) throw new Error("Enter an import cost or PPN Impor amount greater than zero");
-    // The allocatable costs need products to allocate against; PPN Impor does not.
-    if (total > 0) {
-      if (selected.length === 0) throw new Error("Select at least one product the cost applies to");
-      if (totalValue <= 0) throw new Error("Selected products have no value to allocate against");
+    // Freight, insurance and bea masuk are costs of the goods; PPN Impor is not.
+    const total = freight.plus(insurance).plus(beaMasuk);
+    if (total.plus(ppnImpor).isZero()) {
+      throw new UserError(
+        "Enter an import cost or PPN Impor amount greater than zero",
+        "Isi biaya impor atau PPN Impor lebih dari nol"
+      );
     }
 
-    const [inventoryAccount, cogsAccount, offsetAccount, ppnAccount] = await Promise.all([
-      tx.account.findUnique({ where: { code: INVENTORY_ACCOUNT_CODE } }),
-      tx.account.findUnique({ where: { code: COGS_ACCOUNT_CODE } }),
-      tx.account.findUnique({ where: { id: input.offsetAccountId } }),
-      ppnImpor > 0 ? tx.account.findUnique({ where: { code: PPN_ACCOUNTS.masukan } }) : Promise.resolve(null),
-    ]);
-    if (!inventoryAccount || !cogsAccount) {
-      throw new Error("Inventory (1200) or COGS (5000) account is not configured");
+    let parts: ReturnType<typeof allocateLandedCost> = [];
+    let toInventory = ZERO;
+    if (total.greaterThan(0)) {
+      const selected = pickLines(purchase.lines, input.selectedLineIds);
+      const stock = await openStock(
+        tx,
+        selected.map((l) => l.productId)
+      );
+      parts = allocateLandedCost(selected, (id) => stock.row(id).quantityOnHand, total);
+      for (const p of parts) toInventory = toInventory.plus(stock.revalue(p.productId, p.toInventory));
+      await saveStock(tx, stock);
     }
-    if (!offsetAccount) throw new Error("Offset account not found");
-    if (ppnImpor > 0 && !ppnAccount) {
-      throw new Error(`PPN Masukan (${PPN_ACCOUNTS.masukan}) account is not configured`);
-    }
+    const toCOGS = total.minus(toInventory);
 
-    let allocatedSoFar = 0;
-    let totalToInventory = 0;
-    let totalToCOGS = 0;
-
-    for (let i = 0; i < selected.length && total > 0; i++) {
-      const line = selected[i];
-      const lineValue = Number(line.lineTotal);
-      const allocated =
-        i === selected.length - 1
-          ? round2(total - allocatedSoFar)
-          : round2((total * lineValue) / totalValue);
-      allocatedSoFar += allocated;
-
-      // Re-read the product inside the loop so repeated products stay consistent.
-      const product = await tx.product.findUniqueOrThrow({ where: { id: line.productId } });
-      const purchasedQty = Number(line.quantity);
-      const onHand = Number(product.quantityOnHand);
-      const unsoldFraction = purchasedQty > 0 ? Math.min(1, onHand / purchasedQty) : 0;
-      const toInventory = round2(allocated * unsoldFraction);
-      const toCOGS = round2(allocated - toInventory);
-
-      totalToInventory = round2(totalToInventory + toInventory);
-      totalToCOGS = round2(totalToCOGS + toCOGS);
-
-      // Raise the remaining units' weighted-average unit cost by their share.
-      if (onHand > 0 && toInventory > 0) {
-        const oldUnitCost = Number(product.unitCost);
-        const newUnitCost = round2((onHand * oldUnitCost + toInventory) / onHand);
-        await tx.product.update({
-          where: { id: product.id },
-          data: { unitCost: new Prisma.Decimal(newUnitCost) },
-        });
-      }
-    }
-
-    // Build the balanced journal entry. Dr Inventory + Dr COGS / Cr offset.
-    const lines: { accountId: string; debit: number; credit: number; description?: string }[] = [];
-    if (totalToInventory > 0) {
-      lines.push({ accountId: inventoryAccount.id, debit: totalToInventory, credit: 0, description: "Tambahan biaya persediaan" });
-    }
-    if (totalToCOGS > 0) {
-      lines.push({ accountId: cogsAccount.id, debit: totalToCOGS, credit: 0, description: "Tambahan HPP (unit terjual)" });
-    }
-    // Claimable import VAT — an asset, not a cost. Does not touch inventory/COGS.
-    if (ppnImpor > 0 && ppnAccount) {
-      lines.push({ accountId: ppnAccount.id, debit: ppnImpor, credit: 0, description: "PPN Masukan (PPN Impor)" });
-    }
-    lines.push({ accountId: offsetAccount.id, debit: 0, credit: round2(total + ppnImpor), description: input.memo ?? "Biaya impor (freight/asuransi/bea masuk) + PPN Impor" });
-
-    const journalEntry = await createJournalEntry(
+    const account = await postingAccounts(tx);
+    const entry = await createJournalEntry(
       {
         date: input.date,
-        memo: input.memo || `Biaya impor / PPN Impor — ${purchase.reference ?? purchase.id}`,
+        memo:
+          input.memo?.trim() || `Biaya impor / PPN Impor — ${purchase.reference ?? purchase.id}`,
         reference: input.reference,
         sourceType: JournalSourceType.LANDED_COST,
         createdById: input.createdById,
-        lines,
+        lines: [
+          {
+            accountId: account("inventory"),
+            debit: toInventory.toNumber(),
+            credit: 0,
+            description: "Tambahan biaya persediaan",
+          },
+          {
+            accountId: account("cogs"),
+            debit: toCOGS.toNumber(),
+            credit: 0,
+            description: "Tambahan HPP (unit terjual)",
+          },
+          // Claimable import VAT: an asset, not a cost.
+          {
+            accountId: account("ppnIn"),
+            debit: ppnImpor.toNumber(),
+            credit: 0,
+            description: "PPN Masukan (PPN Impor)",
+          },
+          {
+            accountId: input.offsetAccountId,
+            debit: 0,
+            credit: total.plus(ppnImpor).toNumber(),
+            description:
+              input.memo?.trim() || "Biaya impor (freight/asuransi/bea masuk) + PPN Impor",
+          },
+        ],
       },
       tx
     );
-
-    // Store the entry against the purchase so it shows on the purchase detail.
-    await tx.landedCost.create({
+    const landedCost = await tx.landedCost.create({
       data: {
         purchaseId: purchase.id,
         date: input.date,
-        reference: input.reference ?? null,
-        freight: new Prisma.Decimal(freight),
-        insurance: new Prisma.Decimal(insurance),
-        beaMasuk: new Prisma.Decimal(beaMasuk),
-        ppnImpor: new Prisma.Decimal(ppnImpor),
-        toInventory: new Prisma.Decimal(totalToInventory),
-        toCOGS: new Prisma.Decimal(totalToCOGS),
-        journalEntryId: journalEntry.id,
+        reference: input.reference?.trim() || null,
+        freight,
+        insurance,
+        beaMasuk,
+        ppnImpor,
+        toInventory,
+        toCOGS,
+        journalEntryId: entry.id,
         createdById: input.createdById,
       },
     });
+    await logAudit(
+      AUDIT_ACTION,
+      {
+        landedCostId: landedCost.id,
+        purchaseId: purchase.id,
+        supplier: purchase.supplier.name,
+        reference: purchase.reference,
+        amount: total.plus(ppnImpor),
+        allocations: parts.map((p) => ({
+          productId: p.productId,
+          toInventory: p.toInventory,
+          onHand: p.onHand,
+        })),
+      },
+      input.createdById,
+      tx
+    );
+    return { journalEntryId: entry.id };
+  });
+}
 
-    return { journalEntryId: journalEntry.id, totalToInventory, totalToCOGS, total, freight, insurance, beaMasuk, ppnImpor };
+type CostedPurchase = {
+  lines: { productId: string; quantity: Decimal; lineTotal: Decimal }[];
+};
+
+async function allocationsOf(
+  tx: Tx,
+  purchase: CostedPurchase,
+  cost: { id: string; toInventory: Decimal }
+): Promise<Allocation[]> {
+  const log = await tx.auditLog.findFirst({
+    where: { action: AUDIT_ACTION, detail: { contains: cost.id } },
+  });
+  if (log) {
+    const { allocations } = JSON.parse(log.detail) as {
+      allocations: Record<keyof Allocation, string>[];
+    };
+    return allocations.map((a) => ({
+      productId: a.productId,
+      toInventory: new D(a.toInventory),
+      onHand: new D(a.onHand),
+    }));
+  }
+  // Recorded before this was kept: assume it was spread over the whole purchase.
+  return allocateLandedCost(purchase.lines, () => ZERO, cost.toInventory).map((p) => ({
+    productId: p.productId,
+    toInventory: p.allocated,
+    onHand: p.quantity,
+  }));
+}
+
+/**
+ * Take the value that import costs added back out of the stock. Units sold since
+ * then took their share with them. Returns the value that really left.
+ */
+export async function takeBackLandedCosts(
+  tx: Tx,
+  stock: StockBook,
+  purchase: CostedPurchase,
+  costs: { id: string; toInventory: Decimal }[]
+): Promise<Decimal> {
+  let left = ZERO;
+  for (const cost of costs) {
+    if (cost.toInventory.isZero()) continue;
+    for (const a of await allocationsOf(tx, purchase, cost)) {
+      if (a.onHand.lessThanOrEqualTo(0)) continue;
+      const still = D.min(D.max(stock.row(a.productId).quantityOnHand, 0).div(a.onHand), 1);
+      left = left.minus(stock.revalue(a.productId, round2(a.toInventory.times(still)).negated()));
+    }
+  }
+  return left;
+}
+
+/** Remove an import cost that was entered wrongly. */
+export async function deleteLandedCost(landedCostId: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    const { purchaseId } = await tx.landedCost.findUniqueOrThrow({
+      where: { id: landedCostId },
+      select: { purchaseId: true },
+    });
+    await lockRow(tx, "Purchase", purchaseId);
+    const cost = await tx.landedCost.findUniqueOrThrow({
+      where: { id: landedCostId },
+      include: {
+        journalEntry: { select: { date: true } },
+        purchase: { include: { lines: true, supplier: { select: { name: true } } } },
+      },
+    });
+    const { purchase } = cost;
+    await assertPeriodOpen([cost.date, cost.journalEntry.date], userId, tx);
+
+    const stock = await openStock(
+      tx,
+      purchase.lines.map((l) => l.productId)
+    );
+    const leftStock = await takeBackLandedCosts(tx, stock, purchase, [cost]);
+    await saveStock(tx, stock);
+    await tx.landedCost.delete({ where: { id: landedCostId } });
+    await tx.journalEntry.delete({ where: { id: cost.journalEntryId } });
+    await postStockDifference(
+      {
+        booked: cost.toInventory,
+        leftStock,
+        memo: `Hapus biaya impor ${purchase.reference ?? purchase.supplier.name}: selisih nilai stok`,
+        userId,
+      },
+      tx
+    );
+    await logAudit(
+      "DELETE_LANDED_COST",
+      {
+        landedCostId,
+        purchaseId,
+        supplier: purchase.supplier.name,
+        reference: purchase.reference,
+        date: cost.date,
+        amount: cost.toInventory.plus(cost.toCOGS).plus(cost.ppnImpor),
+      },
+      userId,
+      tx
+    );
   });
 }

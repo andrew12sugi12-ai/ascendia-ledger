@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import type { ReactElement } from "react";
 import { renderToBuffer, type DocumentProps } from "@react-pdf/renderer";
 import { verifyDocToken, type DocType } from "@/lib/doc-token";
+import { dueDateOf, isPosted } from "@/server/sale-status";
 import { getSale } from "@/server/services/sales.service";
 import { getPaymentForReceipt } from "@/server/services/payments.service";
 import { getDeliveryNoteForPrint } from "@/server/services/warehouse.service";
 import { getCustomerStatement } from "@/server/services/statement.service";
 import { formatIDR, toNumber } from "@/lib/currency";
+import { isPastDue } from "@/lib/due";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { COMPANY_TAX, ppnDpp, formatNpwp } from "@/lib/company";
 import { PaymentType, PaymentMethod } from "@/generated/prisma";
@@ -45,7 +47,8 @@ export async function GET(
 
   if (docType === "invoice") {
     const sale = await getSale(id);
-    if (!sale) return new NextResponse("Not found", { status: 404 });
+    if (!sale || !isPosted(sale.status)) return new NextResponse("Not found", { status: 404 });
+    const due = dueDateOf(sale);
     const total = Number(sale.totalAmount); // net goods, after potongan
     const discount = Number(sale.discountAmount);
     const subtotal = total + discount; // gross goods
@@ -56,7 +59,7 @@ export async function GET(
     element = invoicePdf({
       no: code,
       date: dmy(sale.date),
-      dueDate: sale.dueDate ? dmy(sale.dueDate) : undefined,
+      dueDate: due ? dmy(due) : undefined,
       isPpn: sale.isPpn,
       ppnLabel: "PPN",
       fakturNumber: sale.fakturNumber || undefined,
@@ -139,7 +142,6 @@ export async function GET(
   } else {
     const st = await getCustomerStatement(id);
     if (!st) return new NextResponse("Not found", { status: 404 });
-    const now = Date.now();
     element = statementPdf({
       asOf: longDate(st.asOf),
       customer: {
@@ -151,13 +153,10 @@ export async function GET(
         no: it.no,
         date: it.date ? dmy(it.date) : "—",
         dueDate: it.dueDate ? dmy(it.dueDate) : "—",
-        overdue: !!it.dueDate && it.dueDate.getTime() < now,
+        overdue: !!it.dueDate && isPastDue(it.dueDate),
         amount: formatIDR(it.open),
       })),
-      rebateCredits: st.rebateCredits.map((rc) => ({
-        label: rc.label,
-        amount: formatIDR(rc.amount),
-      })),
+      note: st.rebateNote,
       total: formatIDR(st.total),
       terbilang: terbilangRupiah(st.total),
     });

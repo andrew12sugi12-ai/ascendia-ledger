@@ -276,7 +276,14 @@ export async function addPerformanceSheet(wb: ExcelJS.Workbook, company: string,
   });
   let r = hr + 1;
   const firstData = r;
-  for (const s of d.salesmanPerformance) {
+  const rows = [
+    ...d.salesmanPerformance,
+    // Sales without a salesman, so that the column adds up to all sales.
+    ...(d.noSalesman.invoices > 0
+      ? [{ ...d.noSalesman, name: "Tanpa salesman", tokoCount: null, attainmentPct: null }]
+      : []),
+  ];
+  for (const s of rows) {
     ws.getCell(r, 1).value = s.name;
     ws.getCell(r, 1).font = { name: FONT, size: 11 };
     ws.getCell(r, 2).value = s.tokoCount;
@@ -295,7 +302,7 @@ export async function addPerformanceSheet(wb: ExcelJS.Workbook, company: string,
     r++;
   }
   const lastData = r - 1;
-  if (d.salesmanPerformance.length) {
+  if (rows.length) {
     ws.getCell(r, 1).value = "TOTAL";
     ws.getCell(r, 1).font = { name: FONT, size: 11, bold: true };
     ws.getCell(r, 2).value = { formula: `SUM(B${firstData}:B${lastData})` };
@@ -369,7 +376,7 @@ export async function buildMonthlyWorkbook(start: Date, end: Date, company: stri
   wb.creator = "AAP Ledger";
   // Data for the summary cover (income + balance give the headline KPIs).
   const [income, balance] = await Promise.all([getIncomeStatement(start, end), getBalanceSheet(end)]);
-  const receivable = balance.receivablesDetail.reduce((s, x) => s + x.amount, 0);
+  const receivable = balance.otherCurrentAssetRows.find((r) => r.code === "1100")?.balance ?? 0;
   const cashEnd = balance.cashBankTotal;
   addSummarySheet(wb, company, start, end, {
     revenue: income.revenue,
@@ -457,7 +464,7 @@ export async function buildCustomerLedgerWorkbook(
   for (const e of entries) {
     const row = ws.getRow(r);
     const dateCell = row.getCell(1);
-    dateCell.value = e.date.getTime() === 0 ? "—" : fmtDMY(e.date);
+    dateCell.value = e.date ? fmtDMY(e.date) : "—";
     dateCell.font = { name: FONT, size: 10 };
     dateCell.alignment = { horizontal: "left", indent: 1 };
 

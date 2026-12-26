@@ -1,13 +1,22 @@
 import { prisma } from "@/lib/prisma";
-import { JournalSourceType, PaymentType, PaymentMethod, GiroStatus, Prisma } from "@/generated/prisma";
-import { createJournalEntry } from "@/server/services/journal.service";
-import type { PaymentInput } from "@/lib/validation/payment";
+import {
+  GiroStatus,
+  JournalSourceType,
+  PaymentMethod,
+  PaymentType,
+  Prisma,
+} from "@/generated/prisma";
+import { amountIn, betweenDays, PAGE_SIZE, type ListFilter } from "@/lib/list-params";
+import { businessToday } from "@/lib/report-dates";
+import type { GiroBounceInput, GiroClearInput, PaymentInput } from "@/lib/validation/payment";
+import { UserError } from "@/server/errors";
+import { logAudit } from "@/server/services/audit.service";
+import { createJournalEntry, type JournalLineData } from "@/server/services/journal.service";
+import { lockRow } from "@/server/services/locks";
+import { assertPeriodOpen } from "@/server/services/period.service";
+import { postingAccounts } from "@/server/services/posting-accounts";
 
-const AR_ACCOUNT_CODE = "1100";
-const AP_ACCOUNT_CODE = "2000";
-const FX_ACCOUNT_CODE = "6895"; // Laba/Rugi Selisih Kurs
-const GIRO_IN_TRANSIT_CODE = "1150";
-const DISCOUNT_ACCOUNT_CODE = "4900"; // Retur & Potongan Penjualan
+type Tx = Prisma.TransactionClient;
 
 function isGiro(method: PaymentMethod) {
   return method === PaymentMethod.GIRO || method === PaymentMethod.CEK;
@@ -16,9 +25,8 @@ function isGiro(method: PaymentMethod) {
 export async function recordPayment(input: PaymentInput & { createdById: string }) {
   return prisma.$transaction(async (tx) => {
     const isReceipt = input.type === "CUSTOMER_RECEIPT";
-    const controlCode = isReceipt ? AR_ACCOUNT_CODE : AP_ACCOUNT_CODE;
-    const controlAccount = await tx.account.findUnique({ where: { code: controlCode } });
-    if (!controlAccount) throw new Error(`Account ${controlCode} is not configured`);
+    const account = await postingAccounts(tx);
+    const controlId = account(isReceipt ? "receivable" : "payable");
 
     const method = input.method ?? PaymentMethod.TRANSFER;
     // A giro/cek received from a customer is not cash yet: it parks in the
@@ -37,59 +45,41 @@ export async function recordPayment(input: PaymentInput & { createdById: string 
     // FX only applies to real cash movement, and never alongside a discount.
     const hasFx = fxDiff !== 0 && !giroReceipt && discount === 0;
 
-    let fxAccount: { id: string } | null = null;
-    if (hasFx) {
-      fxAccount = await tx.account.findUnique({ where: { code: FX_ACCOUNT_CODE } });
-      if (!fxAccount) throw new Error(`Selisih Kurs account (${FX_ACCOUNT_CODE}) is not configured`);
-    }
-
-    let discountAccount: { id: string } | null = null;
-    if (discount > 0) {
-      discountAccount = await tx.account.findUnique({ where: { code: DISCOUNT_ACCOUNT_CODE } });
-      if (!discountAccount) {
-        throw new Error(`Potongan Penjualan account (${DISCOUNT_ACCOUNT_CODE}) is not configured`);
-      }
-    }
+    const party = isReceipt
+      ? await tx.customer.findUniqueOrThrow({ where: { id: input.customerId! } })
+      : await tx.supplier.findUniqueOrThrow({ where: { id: input.supplierId! } });
 
     // For a giro receipt the money lands in Giro-in-Transit, not the bank yet.
-    let debitAccountId = input.accountId;
-    if (giroReceipt) {
-      const transit = await tx.account.findUnique({ where: { code: GIRO_IN_TRANSIT_CODE } });
-      if (!transit) throw new Error(`Giro in Transit (${GIRO_IN_TRANSIT_CODE}) account is not configured`);
-      debitAccountId = transit.id;
-    }
-
-    const entityName = isReceipt
-      ? (await tx.customer.findUnique({ where: { id: input.customerId! } }))?.name
-      : (await tx.supplier.findUnique({ where: { id: input.supplierId! } }))?.name;
-
+    const debitAccountId = giroReceipt ? account("giroInTransit") : input.accountId;
     // Cash actually hitting the bank on a receipt: settle amount less any discount.
-    const receiptBankDebit = giroReceipt ? settleAmount : discount > 0 ? settleAmount - discount : cashAmount;
+    const received = giroReceipt ? settleAmount : discount > 0 ? settleAmount - discount : cashAmount;
 
-    const lines: { accountId: string; debit: number; credit: number; description?: string }[] =
-      isReceipt
-        ? [
-            { accountId: debitAccountId, debit: receiptBankDebit, credit: 0 },
-            { accountId: controlAccount.id, debit: 0, credit: settleAmount },
-          ]
-        : [
-            { accountId: controlAccount.id, debit: settleAmount, credit: 0 },
-            { accountId: input.accountId, debit: 0, credit: cashAmount },
-          ];
-
-    if (discount > 0 && discountAccount) {
-      lines.push({ accountId: discountAccount.id, debit: discount, credit: 0, description: "Potongan pelunasan" });
+    const lines: JournalLineData[] = isReceipt
+      ? [
+          { accountId: debitAccountId, debit: received, credit: 0 },
+          { accountId: controlId, debit: 0, credit: settleAmount },
+        ]
+      : [
+          { accountId: controlId, debit: settleAmount, credit: 0 },
+          { accountId: input.accountId, debit: 0, credit: cashAmount },
+        ];
+    if (discount > 0) {
+      lines.push({
+        accountId: account("salesDeductions"),
+        debit: discount,
+        credit: 0,
+        description: "Potongan pelunasan",
+      });
     }
-
-    if (hasFx && fxAccount) {
-      const totalDebit = lines.reduce((s, l) => s + l.debit, 0);
-      const totalCredit = lines.reduce((s, l) => s + l.credit, 0);
-      const imbalance = Math.round((totalDebit - totalCredit) * 100) / 100;
-      if (imbalance > 0) {
-        lines.push({ accountId: fxAccount.id, debit: 0, credit: imbalance, description: "Selisih kurs" });
-      } else {
-        lines.push({ accountId: fxAccount.id, debit: -imbalance, credit: 0, description: "Selisih kurs" });
-      }
+    if (hasFx) {
+      const debit = lines.reduce((s, l) => s + l.debit, 0);
+      const credit = lines.reduce((s, l) => s + l.credit, 0);
+      lines.push({
+        accountId: account("exchangeDifference"),
+        debit: Math.max(credit - debit, 0),
+        credit: Math.max(debit - credit, 0),
+        description: "Selisih kurs",
+      });
     }
 
     const methodLabel = method.toLowerCase();
@@ -98,10 +88,8 @@ export async function recordPayment(input: PaymentInput & { createdById: string 
         date: input.date,
         memo:
           input.memo ||
-          (isReceipt
-            ? `Pembayaran (${methodLabel}) dari ${entityName ?? "pelanggan"}`
-            : `Pembayaran (${methodLabel}) ke ${entityName ?? "pemasok"}`),
-        reference: input.reference ?? input.instrumentNumber,
+          `Pembayaran (${methodLabel}) ${isReceipt ? "dari" : "ke"} ${party.name}`,
+        reference: input.reference || input.instrumentNumber,
         sourceType: JournalSourceType.PAYMENT,
         createdById: input.createdById,
         lines,
@@ -117,9 +105,9 @@ export async function recordPayment(input: PaymentInput & { createdById: string 
         customerId: isReceipt ? input.customerId : null,
         supplierId: isReceipt ? null : input.supplierId,
         accountId: input.accountId,
-        amount: new Prisma.Decimal(settleAmount),
-        cashAmount: hasFx ? new Prisma.Decimal(cashAmount) : null,
-        discount: discount > 0 ? new Prisma.Decimal(discount) : null,
+        amount: settleAmount,
+        cashAmount: hasFx ? cashAmount : null,
+        discount: discount > 0 ? discount : null,
         instrumentNumber: input.instrumentNumber,
         instrumentBank: input.instrumentBank,
         dueDate: input.dueDate ?? null,
@@ -134,32 +122,66 @@ export async function recordPayment(input: PaymentInput & { createdById: string 
   });
 }
 
+/** Claim a giro/cek that is still waiting for the bank, to record what the bank did on `date`. */
+async function lockPendingGiro(tx: Tx, paymentId: string, date: Date) {
+  await lockRow(tx, "Payment", paymentId);
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    include: { customer: { select: { name: true } } },
+  });
+  if (payment.giroStatus !== GiroStatus.PENDING) {
+    throw new UserError(
+      "This giro/cek was already cleared or bounced. Reload the page.",
+      "Giro/cek ini sudah cair atau sudah ditolak. Muat ulang halaman."
+    );
+  }
+  if (date > businessToday()) {
+    throw new UserError("This date is still to come.", "Tanggal ini belum tiba.");
+  }
+  if (date < payment.date) {
+    const received = payment.date.toLocaleDateString("id-ID");
+    throw new UserError(
+      `This giro/cek was only received on ${received}.`,
+      `Giro/cek ini baru diterima tanggal ${received}.`
+    );
+  }
+  return payment;
+}
+
 // Clear a pending giro/cek receipt: Dr Bank (the payment's account) / Cr Giro in Transit.
-export async function clearGiroPayment(paymentId: string, createdById: string, clearDate?: Date) {
+export async function clearGiroPayment(
+  paymentId: string,
+  { date }: GiroClearInput,
+  userId: string
+) {
   return prisma.$transaction(async (tx) => {
-    const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
-    if (payment.giroStatus !== GiroStatus.PENDING) {
-      throw new Error("Only a pending giro/cek can be cleared");
-    }
-    const transit = await tx.account.findUniqueOrThrow({ where: { code: GIRO_IN_TRANSIT_CODE } });
-    const je = await createJournalEntry(
+    const payment = await lockPendingGiro(tx, paymentId, date);
+    const account = await postingAccounts(tx);
+    const amount = Number(payment.amount);
+    const entry = await createJournalEntry(
       {
-        date: clearDate ?? new Date(),
+        date,
         memo: `Giro cair — ${payment.instrumentNumber ?? payment.id}`,
         reference: payment.instrumentNumber,
         sourceType: JournalSourceType.PAYMENT,
-        createdById,
+        createdById: userId,
         lines: [
-          { accountId: payment.accountId, debit: Number(payment.amount), credit: 0 },
-          { accountId: transit.id, debit: 0, credit: Number(payment.amount) },
+          { accountId: payment.accountId, debit: amount, credit: 0 },
+          { accountId: account("giroInTransit"), debit: 0, credit: amount },
         ],
       },
       tx
     );
-    return tx.payment.update({
+    await tx.payment.update({
       where: { id: paymentId },
-      data: { giroStatus: GiroStatus.CLEARED, clearJournalEntryId: je.id },
+      data: { giroStatus: GiroStatus.CLEARED, clearJournalEntryId: entry.id },
     });
+    await logAudit(
+      "CLEAR_GIRO",
+      { paymentId, number: payment.instrumentNumber, customer: payment.customer?.name, amount },
+      userId,
+      tx
+    );
   });
 }
 
@@ -167,46 +189,122 @@ export async function clearGiroPayment(paymentId: string, createdById: string, c
 // Transit, so the customer's receivable reopens.
 export async function bounceGiroPayment(
   paymentId: string,
-  reason: string,
-  createdById: string,
-  bounceDate?: Date
+  { date, reason }: GiroBounceInput,
+  userId: string
 ) {
-  if (!reason?.trim()) throw new Error("A bounce reason (SKP) is required");
   return prisma.$transaction(async (tx) => {
-    const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
-    if (payment.giroStatus !== GiroStatus.PENDING) {
-      throw new Error("Only a pending giro/cek can bounce");
-    }
-    const [arAccount, transit] = await Promise.all([
-      tx.account.findUniqueOrThrow({ where: { code: AR_ACCOUNT_CODE } }),
-      tx.account.findUniqueOrThrow({ where: { code: GIRO_IN_TRANSIT_CODE } }),
-    ]);
-    const je = await createJournalEntry(
+    const payment = await lockPendingGiro(tx, paymentId, date);
+    const account = await postingAccounts(tx);
+    const amount = Number(payment.amount);
+    const entry = await createJournalEntry(
       {
-        date: bounceDate ?? new Date(),
+        date,
         memo: `Giro tolak — ${payment.instrumentNumber ?? payment.id} (${reason})`,
         reference: payment.instrumentNumber,
         sourceType: JournalSourceType.PAYMENT,
-        createdById,
+        createdById: userId,
         lines: [
-          { accountId: arAccount.id, debit: Number(payment.amount), credit: 0 },
-          { accountId: transit.id, debit: 0, credit: Number(payment.amount) },
+          { accountId: account("receivable"), debit: amount, credit: 0 },
+          { accountId: account("giroInTransit"), debit: 0, credit: amount },
         ],
       },
       tx
     );
-    return tx.payment.update({
+    await tx.payment.update({
       where: { id: paymentId },
-      data: { giroStatus: GiroStatus.BOUNCED, bounceReason: reason, clearJournalEntryId: je.id },
+      data: {
+        giroStatus: GiroStatus.BOUNCED,
+        bounceReason: reason,
+        clearJournalEntryId: entry.id,
+      },
     });
+    await logAudit(
+      "BOUNCE_GIRO",
+      {
+        paymentId,
+        number: payment.instrumentNumber,
+        customer: payment.customer?.name,
+        amount,
+        reason,
+      },
+      userId,
+      tx
+    );
   });
 }
 
-export async function listPayments() {
-  return prisma.payment.findMany({
-    orderBy: { date: "desc" },
-    include: { customer: true, supplier: true, account: true },
+export async function deletePayment(paymentId: string, userId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "Payment", paymentId);
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: { customer: true, supplier: true, journalEntry: { select: { date: true } } },
+    });
+    // A giro/cek that cleared or bounced has a second entry, often a month later.
+    const entryIds = [payment.journalEntryId, payment.clearJournalEntryId].filter(
+      (id): id is string => !!id
+    );
+    const entries = await tx.journalEntry.findMany({
+      where: { id: { in: entryIds } },
+      select: { date: true },
+    });
+    await assertPeriodOpen([payment.date, ...entries.map((e) => e.date)], userId, tx);
+
+    await tx.payment.delete({ where: { id: paymentId } });
+    await tx.journalEntry.deleteMany({ where: { id: { in: entryIds } } });
+    await logAudit(
+      "DELETE_PAYMENT",
+      {
+        paymentId,
+        date: payment.date,
+        type: payment.type,
+        party: payment.customer?.name ?? payment.supplier?.name,
+        amount: payment.amount,
+      },
+      userId,
+      tx
+    );
   });
+}
+
+const PAYMENT_FILTERS: Record<string, Prisma.PaymentWhereInput> = {
+  received: { type: PaymentType.CUSTOMER_RECEIPT },
+  paid: { type: PaymentType.SUPPLIER_PAYMENT },
+  giro: { giroStatus: GiroStatus.PENDING },
+};
+
+/** One page of the payment list. */
+export async function listPayments(filter: ListFilter) {
+  const { q, status, page } = filter;
+  const amount = amountIn(q);
+  const text = { contains: q, mode: "insensitive" } as const;
+  const where: Prisma.PaymentWhereInput = {
+    ...PAYMENT_FILTERS[status],
+    date: betweenDays(filter),
+    OR: q
+      ? [
+          { customer: { name: text } },
+          { supplier: { name: text } },
+          { reference: text },
+          { instrumentNumber: text },
+          { memo: text },
+          // The link from a journal entry to the payment it belongs to.
+          { id: q },
+          ...(amount ? [{ amount }, { cashAmount: amount }] : []),
+        ]
+      : undefined,
+  };
+  const [rows, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+      include: { customer: true, supplier: true, account: true },
+    }),
+    prisma.payment.count({ where }),
+  ]);
+  return { rows, total };
 }
 
 // A single payment with the parties, for the printable kwitansi (receipt).

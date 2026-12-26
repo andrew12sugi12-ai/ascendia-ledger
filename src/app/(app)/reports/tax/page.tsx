@@ -18,17 +18,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { reportToday, reportFirstOfMonth } from "@/lib/report-dates";
+import { reportDate, reportRange } from "@/lib/report-dates";
 
 type ReportsDict = Awaited<ReturnType<typeof getDict>>["reports"];
-
-const todayISO = reportToday;
-const firstOfMonthISO = reportFirstOfMonth;
-
-function fmtDMY(iso: string) {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" });
-}
 
 type View = "masa" | "tahunan";
 
@@ -41,6 +33,7 @@ export default async function TaxReportPage({
   const t = dict.reports;
   const params = await searchParams;
   const view: View = params.view === "tahunan" ? "tahunan" : "masa";
+  const range = reportRange(params.start, params.end);
 
   const tabCls = (active: boolean) =>
     `rounded-md px-4 py-2 text-sm font-medium transition-colors ${
@@ -49,12 +42,12 @@ export default async function TaxReportPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between no-print">
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <h1 className="text-2xl font-semibold tracking-tight">{t.taxTitle}</h1>
         {view === "masa" && (
           <div className="flex flex-wrap items-end gap-3">
-            <DateFilter paramName="start" label={t.from} defaultValue={firstOfMonthISO()} />
-            <DateFilter paramName="end" label={t.to} defaultValue={todayISO()} />
+            <DateFilter paramName="start" label={t.from} defaultValue={range.start} />
+            <DateFilter paramName="end" label={t.to} defaultValue={range.end} />
             <PrintButton />
           </div>
         )}
@@ -71,7 +64,7 @@ export default async function TaxReportPage({
       </div>
 
       {view === "masa" ? (
-        <MasaPpn t={t} start={params.start ?? firstOfMonthISO()} end={params.end ?? todayISO()} />
+        <MasaPpn t={t} range={range} />
       ) : (
         <div className="mx-auto max-w-2xl rounded-xl border bg-card p-8 text-center">
           <p className="text-base font-semibold">{t.taxTahunan}</p>
@@ -82,9 +75,13 @@ export default async function TaxReportPage({
   );
 }
 
-async function MasaPpn({ t, start, end }: { t: ReportsDict; start: string; end: string }) {
-  const startDate = new Date(`${start}T00:00:00`);
-  const endDate = new Date(`${end}T23:59:59`);
+async function MasaPpn({
+  t,
+  range: { start, end, startDate, endDate },
+}: {
+  t: ReportsDict;
+  range: ReturnType<typeof reportRange>;
+}) {
   const [r, outputRows, inputRows] = await Promise.all([
     getPpnReport(startDate, endDate),
     getPpnOutputDetail(startDate, endDate),
@@ -107,7 +104,7 @@ async function MasaPpn({ t, start, end }: { t: ReportsDict; start: string; end: 
         <p className="text-base font-semibold">{t.companyName}</p>
         <p className="text-sm font-medium">{t.ppnTitle}</p>
         <p className="text-xs text-muted-foreground">
-          {fmtDMY(start)} – {fmtDMY(end)}
+          {reportDate(start)} – {reportDate(end)}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">{t.ppnSubtitle}</p>
       </div>
@@ -170,7 +167,7 @@ function FakturList({ t, title, rows }: { t: ReportsDict; title: string; rows: F
     <div className="space-y-2">
       <h2 className="text-sm font-semibold">{title}</h2>
       <div className="overflow-x-auto rounded-lg border">
-        <Table>
+        <Table className="max-sm:[&_td]:px-3" cards>
           <TableHeader>
             <TableRow>
               <TableHead>{t.ppnFakturDate}</TableHead>
@@ -192,16 +189,24 @@ function FakturList({ t, title, rows }: { t: ReportsDict; title: string; rows: F
               rows.map((r, i) => (
                 <TableRow key={i} className={r.isReversal ? "text-muted-foreground" : ""}>
                   <TableCell className="whitespace-nowrap">{r.date.toLocaleDateString("id-ID")}</TableCell>
-                  <TableCell className="whitespace-nowrap font-mono text-xs">
+                  <TableCell className="whitespace-nowrap font-mono text-xs max-sm:text-right">
                     {r.faktur || <span className="text-muted-foreground">—</span>}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     {r.party}
                     {r.isReversal ? ` (${t.ppnReturnTag})` : ""}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap font-mono text-xs">{r.npwp || "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(r.dpp)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIDR(r.ppn)}</TableCell>
+                  <TableCell className="whitespace-nowrap font-mono text-xs max-sm:text-right">
+                    {r.npwp || "—"}
+                  </TableCell>
+                  <TableCell className="tabular-nums sm:text-right">
+                    <Label>{t.ppnFakturDpp}</Label>
+                    {formatIDR(r.dpp)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <Label>{t.ppnFakturPpn}</Label>
+                    {formatIDR(r.ppn)}
+                  </TableCell>
                 </TableRow>
               ))
             )}
@@ -209,14 +214,29 @@ function FakturList({ t, title, rows }: { t: ReportsDict; title: string; rows: F
           {rows.length > 0 && (
             <TableFooter>
               <TableRow>
-                <TableCell colSpan={4} className="text-right font-medium">{t.ppnFakturTotal}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalDpp)}</TableCell>
-                <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totalPpn)}</TableCell>
+                <TableCell colSpan={4} className="font-medium max-sm:col-span-2 sm:text-right">
+                  {t.ppnFakturTotal}
+                </TableCell>
+                <TableCell className="font-semibold tabular-nums sm:text-right">
+                  <Label>{t.ppnFakturDpp}</Label>
+                  {formatIDR(totalDpp)}
+                </TableCell>
+                <TableCell className="text-right font-semibold tabular-nums">
+                  <Label>{t.ppnFakturPpn}</Label>
+                  {formatIDR(totalPpn)}
+                </TableCell>
               </TableRow>
             </TableFooter>
           )}
         </Table>
       </div>
     </div>
+  );
+}
+
+/** The column's name in front of its amount, on a phone where the header is hidden. */
+function Label({ children }: { children: string }) {
+  return (
+    <span className="mr-1.5 text-xs font-normal text-muted-foreground sm:hidden">{children}</span>
   );
 }

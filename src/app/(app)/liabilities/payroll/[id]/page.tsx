@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
-import { auth } from "@/auth";
-import { getDict } from "@/lib/i18n/server";
-import { getPayrollRun } from "@/server/services/payroll.service";
-import { listCashBankAccounts } from "@/server/services/accounts.service";
-import { formatIDR } from "@/lib/currency";
-import { Badge } from "@/components/ui/badge";
+import { ConfirmButton } from "@/components/admin/confirm-button";
+import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
+import { BackLink } from "@/components/back-link";
+import { Details } from "@/components/details";
 import { PayrollRunEditor } from "@/components/payroll/payroll-run-editor";
+import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/link-button";
 import {
   Table,
   TableBody,
@@ -17,132 +16,195 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatIDR } from "@/lib/currency";
+import { monthName } from "@/lib/i18n/dates";
+import { getDict, getLocale } from "@/lib/i18n/server";
+import { deletePayrollRunAction, reopenPayrollRunAction } from "@/server/actions/payroll.actions";
+import { accountOption, listCashBankAccounts } from "@/server/services/accounts.service";
+import { getPayrollRun } from "@/server/services/payroll.service";
+
+const LIST = "/liabilities/payroll";
 
 export default async function PayrollRunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const dict = await getDict();
-  const t = dict.payroll;
-  const session = await auth();
-  const role = session?.user.role;
-  const canManage = role === "ADMIN" || role === "BOOKKEEPER";
-
-  const [run, cashBank] = await Promise.all([getPayrollRun(id), listCashBankAccounts()]);
+  const [dict, locale, run, cashBank] = await Promise.all([
+    getDict(),
+    getLocale(),
+    getPayrollRun(id),
+    listCashBankAccounts(),
+  ]);
   if (!run) notFound();
 
-  const monthName = new Date(run.periodYear, run.periodMonth - 1, 1).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
-  const isDraft = run.status === "DRAFT";
-
-  const totals = run.items.reduce(
-    (a, i) => ({
-      gross: a.gross + Number(i.grossSalary) + Number(i.allowances) + Number(i.bonus),
-      bpjs: a.bpjs + Number(i.deductionBpjs),
-      pph21: a.pph21 + Number(i.deductionPph21),
-      other: a.other + Number(i.deductionOther),
-      net: a.net + Number(i.netPay),
-    }),
-    { gross: 0, bpjs: 0, pph21: 0, other: 0, net: 0 }
-  );
+  const t = dict.payroll;
+  const period = monthName(new Date(run.periodYear, run.periodMonth - 1, 1), locale);
+  const items = run.items.map((i) => ({
+    id: i.id,
+    employeeId: i.employeeId,
+    employeeName: i.employeeName,
+    position: i.position,
+    grossSalary: Number(i.grossSalary),
+    allowances: Number(i.allowances),
+    bonus: Number(i.bonus),
+    deductionBpjs: Number(i.deductionBpjs),
+    deductionPph21: Number(i.deductionPph21),
+    deductionOther: Number(i.deductionOther),
+    net: Number(i.netPay),
+  }));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
         <div>
-          <Link href="/liabilities/payroll" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="size-4" /> {t.backToPayroll}
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight capitalize">{monthName}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t.payDate}: {run.payDate.toLocaleDateString("id-ID")}
-            {run.reference ? ` · ${run.reference}` : ""}
-          </p>
+          <BackLink href={LIST}>{t.backToPayroll}</BackLink>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+            {period}
+            <Badge variant={run.status === "POSTED" ? "outline" : "secondary"}>
+              {run.status === "POSTED" ? t.statusPosted : t.statusDraft}
+            </Badge>
+          </h1>
         </div>
-        <Badge variant={run.status === "POSTED" ? "outline" : "secondary"}>
-          {run.status === "POSTED" ? t.statusPosted : t.statusDraft}
-        </Badge>
+        {run.status === "POSTED" ? (
+          <div className="flex flex-wrap gap-2">
+            {run.journalEntryId && (
+              <LinkButton size="sm" variant="outline" href={`/journal-entries/${run.journalEntryId}`}>
+                {t.viewJournal}
+              </LinkButton>
+            )}
+            <ConfirmButton
+              label={t.reopen}
+              title={t.reopenTitle}
+              description={period}
+              body={t.reopenBody}
+              done={t.reopened}
+              action={reopenPayrollRunAction.bind(null, run.id)}
+            />
+          </div>
+        ) : (
+          <ConfirmDeleteButton
+            description={period}
+            body={t.deleteBody}
+            redirectTo={LIST}
+            action={deletePayrollRunAction.bind(null, run.id)}
+          />
+        )}
       </div>
 
-      {isDraft && canManage ? (
+      <Details
+        rows={[
+          [t.payDate, run.payDate.toLocaleDateString("id-ID")],
+          [t.reference, run.reference],
+          [
+            t.payFrom,
+            run.status === "POSTED" &&
+              run.cashAccount &&
+              `${run.cashAccount.code} — ${run.cashAccount.name}`,
+          ],
+        ]}
+      />
+
+      {run.status === "DRAFT" ? (
         <PayrollRunEditor
           runId={run.id}
-          cashBankAccounts={cashBank.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
-          initialItems={run.items.map((i) => ({
-            employeeId: i.employeeId,
-            employeeName: i.employeeName,
-            position: i.position,
-            grossSalary: Number(i.grossSalary),
-            allowances: Number(i.allowances),
-            bonus: Number(i.bonus),
-            deductionBpjs: Number(i.deductionBpjs),
-            deductionPph21: Number(i.deductionPph21),
-            deductionOther: Number(i.deductionOther),
-          }))}
+          items={items}
+          accounts={cashBank.map(accountOption)}
         />
       ) : (
-        <>
-          <div className="overflow-x-auto rounded-xl border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t.employeeName}</TableHead>
-                  <TableHead className="text-right">{t.gross}</TableHead>
-                  <TableHead className="text-right">{t.allowances}</TableHead>
-                  <TableHead className="text-right">{t.bonus}</TableHead>
-                  <TableHead className="text-right">{t.bpjs}</TableHead>
-                  <TableHead className="text-right">{t.pph21}</TableHead>
-                  <TableHead className="text-right">{t.otherDeduction}</TableHead>
-                  <TableHead className="text-right">{t.net}</TableHead>
-                  <TableHead className="text-right">{t.payslip}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {run.items.map((i) => (
-                  <TableRow key={i.id}>
-                    <TableCell className="font-medium">{i.employeeName}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.grossSalary))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.allowances))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.bonus))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionBpjs))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionPph21))}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(Number(i.deductionOther))}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{formatIDR(Number(i.netPay))}</TableCell>
-                    <TableCell className="text-right">
-                      <Link
-                        href={`/liabilities/payroll/${id}/slip/${i.id}`}
-                        className="text-sm text-foreground hover:underline"
-                      >
-                        {t.payslip}
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-              <TableFooter>
-                <TableRow>
-                  <TableCell className="font-medium">{dict.common.total}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.gross)}</TableCell>
-                  <TableCell />
-                  <TableCell />
-                  <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.bpjs)}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.pph21)}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.other)}</TableCell>
-                  <TableCell className="text-right font-semibold tabular-nums">{formatIDR(totals.net)}</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableFooter>
-            </Table>
-          </div>
-          {run.status === "POSTED" && (
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-muted-foreground">
-              {run.cashAccount && <span>{t.payFrom}: {run.cashAccount.code} · {run.cashAccount.name}</span>}
-              {run.journalEntryId && (
-                <Link href={`/journal-entries/${run.journalEntryId}`} className="text-foreground hover:underline">
-                  {t.viewJournal} →
-                </Link>
-              )}
-            </div>
-          )}
-        </>
+        <Table cards>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t.employeeName}</TableHead>
+              <TableHead className="text-right">{t.pay}</TableHead>
+              <TableHead className="text-right">{t.deductions}</TableHead>
+              <TableHead className="text-right">{t.net}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((i) => (
+              <TableRow key={i.id}>
+                <TableCell className="align-top whitespace-normal">
+                  <span className="font-medium">{i.employeeName}</span>
+                  <span className="block text-xs text-muted-foreground">{i.position}</span>
+                </TableCell>
+                <Amounts
+                  className="max-sm:order-3"
+                  parts={[
+                    [t.gross, i.grossSalary],
+                    [t.allowances, i.allowances],
+                    [t.bonus, i.bonus],
+                  ]}
+                />
+                <Amounts
+                  className="max-sm:order-4"
+                  parts={[
+                    [t.bpjs, i.deductionBpjs],
+                    [t.pph21, i.deductionPph21],
+                    [t.otherDeduction, i.deductionOther],
+                  ]}
+                />
+                <TableCell className="text-right align-top font-medium tabular-nums">
+                  {formatIDR(i.net)}
+                </TableCell>
+                <TableCell className="text-right align-top max-sm:order-5 max-sm:col-span-2">
+                  <Link
+                    href={`${LIST}/${run.id}/slip/${i.id}`}
+                    className="underline underline-offset-2"
+                  >
+                    {t.payslip}
+                  </Link>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+          <TableFooter>
+            <TableRow>
+              <TableCell>{dict.common.total}</TableCell>
+              <TableCell className="text-right tabular-nums max-sm:hidden">
+                {formatIDR(
+                  items.reduce((sum, i) => sum + i.grossSalary + i.allowances + i.bonus, 0)
+                )}
+              </TableCell>
+              <TableCell className="text-right tabular-nums max-sm:hidden">
+                {formatIDR(
+                  items.reduce(
+                    (sum, i) => sum + i.deductionBpjs + i.deductionPph21 + i.deductionOther,
+                    0
+                  )
+                )}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {formatIDR(items.reduce((sum, i) => sum + i.net, 0))}
+              </TableCell>
+              <TableCell className="max-sm:hidden" />
+            </TableRow>
+          </TableFooter>
+        </Table>
       )}
     </div>
+  );
+}
+
+/** A total, with what it is made of underneath. */
+function Amounts({
+  parts,
+  className,
+}: {
+  parts: [label: string, amount: number][];
+  className: string;
+}) {
+  const given = parts.filter(([, amount]) => amount !== 0);
+  return (
+    <TableCell
+      className={`align-top tabular-nums max-sm:col-span-2 sm:text-right ${given.length === 0 ? "max-sm:hidden" : ""} ${className}`}
+    >
+      <span className="max-sm:hidden">
+        {given.length === 0 ? "—" : formatIDR(given.reduce((sum, [, amount]) => sum + amount, 0))}
+      </span>
+      {given.map(([label, amount]) => (
+        <span key={label} className="block text-xs text-muted-foreground">
+          {label} {formatIDR(amount)}
+        </span>
+      ))}
+    </TableCell>
   );
 }

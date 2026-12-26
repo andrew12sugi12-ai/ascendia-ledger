@@ -1,31 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
-import { recordLandedCostAction } from "@/server/actions/landed-cost.actions";
-import { ppnOn } from "@/lib/company";
-import { formatIDR } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { DateInput } from "@/components/ui/date-input";
+import { Field, Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import type { Option } from "@/components/ui/option-select";
+import { SearchSelect } from "@/components/ui/search-select";
 import {
   Table,
   TableBody,
@@ -35,335 +22,329 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useAction } from "@/components/use-action";
+import { ppnOn } from "@/lib/company";
+import { formatIDR } from "@/lib/currency";
+import { businessToday } from "@/lib/report-dates";
+import { cn } from "@/lib/utils";
+import { landedCostSchema, type LandedCostFormInput } from "@/lib/validation/landed-cost";
+import {
+  previewLandedCostAction,
+  recordLandedCostAction,
+} from "@/server/actions/landed-cost.actions";
+import type { previewLandedCost } from "@/server/services/landed-cost.service";
 
-type Line = {
-  id: string;
+/** A product on the purchase, over all the lines it is on. */
+export type LandedGoods = {
+  productId: string;
+  lineIds: string[];
   sku: string;
   name: string;
-  lineValue: number;
+  value: number;
   purchasedQty: number;
   onHand: number;
   unitCost: number;
 };
 
-type Option = { id: string; label: string };
+type Preview = Awaited<ReturnType<typeof previewLandedCost>>;
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100;
-}
+const COSTS = ["freight", "insurance", "beaMasuk"] as const;
+const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 export function LandedCostForm({
   purchaseId,
-  lines,
-  offsetAccounts,
+  goods,
+  accounts,
 }: {
   purchaseId: string;
-  lines: Line[];
-  offsetAccounts: Option[];
+  goods: LandedGoods[];
+  accounts: Option[];
 }) {
-  const router = useRouter();
   const { dict } = useI18n();
   const t = dict.landedCost;
+  const { run, go, busy } = useAction();
+  const purchasePage = `/purchases/${purchaseId}`;
+  const form = useForm<LandedCostFormInput>({
+    resolver: zodResolver(landedCostSchema),
+    defaultValues: {
+      purchaseId,
+      selectedLineIds: goods.flatMap((g) => g.lineIds),
+      freight: 0,
+      insurance: 0,
+      beaMasuk: 0,
+      ppnImpor: 0,
+      offsetAccountId: "",
+      date: businessToday(),
+      reference: "",
+    },
+  });
+  const { control, setValue } = form;
+  const values = useWatch({ control });
+  const { freight = 0, insurance = 0, beaMasuk = 0, ppnImpor = 0 } = values;
+  const lineIds = values.selectedLineIds ?? [];
 
-  const [selected, setSelected] = useState<Record<string, boolean>>(
-    Object.fromEntries(lines.map((l) => [l.id, true]))
-  );
-  const [freight, setFreight] = useState<number>(0);
-  const [insurance, setInsurance] = useState<number>(0);
-  const [beaMasuk, setBeaMasuk] = useState<number>(0);
-  const [ppnImpor, setPpnImpor] = useState<number>(0);
-  const [offsetAccountId, setOffsetAccountId] = useState<string>("");
+  // Built up from the supplier's price: FOB + freight + insurance = CIF, and
+  // CIF + bea masuk = Nilai Impor, which is what PPN Impor is charged on.
+  const fob = goods.reduce((sum, g) => sum + g.value, 0);
+  const cif = fob + freight + insurance;
+  const nilaiImpor = cif + beaMasuk;
+  const costs = freight + insurance + beaMasuk;
+  const usualPpn = ppnOn(nilaiImpor);
+  const preview = usePreview(purchaseId, lineIds, costs);
 
-  // The import cost stack, built up from the supplier's FOB price:
-  //   Goods (FOB) + Freight + Insurance = CIF
-  //   CIF + Bea Masuk                   = Nilai Impor   (the PPN base)
-  // freight + insurance + bea masuk are all costs of the goods, so all three
-  // are allocated into inventory. PPN Impor is 11% of Nilai Impor.
-  const goodsFob = lines.reduce((s, l) => s + l.lineValue, 0);
-  const cif = round2(goodsFob + (freight || 0) + (insurance || 0));
-  const nilaiImpor = round2(cif + (beaMasuk || 0));
-  const allocatable = round2((freight || 0) + (insurance || 0) + (beaMasuk || 0));
-  const suggestedPpn = ppnOn(nilaiImpor);
-  const [date, setDate] = useState<string>(new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = useState("");
-  const [memo, setMemo] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const toggle = (g: LandedGoods, on: boolean) =>
+    setValue(
+      "selectedLineIds",
+      on ? [...lineIds, ...g.lineIds] : lineIds.filter((id) => !g.lineIds.includes(id)),
+      { shouldValidate: form.formState.isSubmitted }
+    );
 
-  const offsetItems = Object.fromEntries(offsetAccounts.map((a) => [a.id, a.label]));
-
-  // Client-side preview (the server recomputes authoritatively on submit).
-  const preview = useMemo(() => {
-    const chosen = lines.filter((l) => selected[l.id]);
-    const totalValue = chosen.reduce((s, l) => s + l.lineValue, 0);
-    const total = allocatable;
-    if (chosen.length === 0 || totalValue <= 0 || total <= 0) {
-      return { rows: [], totalToInventory: 0, totalToCOGS: 0 };
-    }
-    let allocatedSoFar = 0;
-    const rows = chosen.map((l, idx) => {
-      const allocated =
-        idx === chosen.length - 1
-          ? round2(total - allocatedSoFar)
-          : round2((total * l.lineValue) / totalValue);
-      allocatedSoFar += allocated;
-      const unsoldFraction = l.purchasedQty > 0 ? Math.min(1, l.onHand / l.purchasedQty) : 0;
-      const toInventory = round2(allocated * unsoldFraction);
-      const toCOGS = round2(allocated - toInventory);
-      const newUnitCost =
-        l.onHand > 0 && toInventory > 0
-          ? round2((l.onHand * l.unitCost + toInventory) / l.onHand)
-          : l.unitCost;
-      return { ...l, allocated, toInventory, toCOGS, newUnitCost };
-    });
-    return {
-      rows,
-      totalToInventory: round2(rows.reduce((s, r) => s + r.toInventory, 0)),
-      totalToCOGS: round2(rows.reduce((s, r) => s + r.toCOGS, 0)),
-    };
-  }, [lines, selected, allocatable]);
-
-  async function onSubmit() {
-    const selectedLineIds = lines.filter((l) => selected[l.id]).map((l) => l.id);
-    if (allocatable > 0 && selectedLineIds.length === 0) return toast.error(t.noLinesSelected);
-    setIsSubmitting(true);
-    try {
-      await recordLandedCostAction({
-        purchaseId,
-        selectedLineIds,
-        freight,
-        insurance,
-        beaMasuk,
-        ppnImpor,
-        offsetAccountId,
-        date: new Date(date),
-        reference,
-        memo,
-      });
-      toast.success(t.recorded);
-      router.push(`/purchases/${purchaseId}`);
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : dict.common.somethingWentWrong);
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  const canSubmit = !isSubmitting && (allocatable > 0 || ppnImpor > 0) && !!offsetAccountId;
+  const onSubmit = (input: LandedCostFormInput) =>
+    run(
+      () => recordLandedCostAction(input),
+      () => {
+        toast.success(t.recorded);
+        go(purchasePage);
+      }
+    );
 
   return (
-    <div className="space-y-6">
-      <div className="grid items-start gap-6 lg:grid-cols-5">
-        {/* Inputs */}
-        <div className="space-y-6 lg:col-span-3">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.chargesTitle}</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-5 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>{t.freight}</Label>
-                <CurrencyInput value={freight} onValueChange={(v) => setFreight(v ?? 0)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.insurance}</Label>
-                <CurrencyInput value={insurance} onValueChange={(v) => setInsurance(v ?? 0)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.beaMasuk}</Label>
-                <CurrencyInput value={beaMasuk} onValueChange={(v) => setBeaMasuk(v ?? 0)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.ppnImpor}</Label>
-                <CurrencyInput value={ppnImpor} onValueChange={(v) => setPpnImpor(v ?? 0)} />
-                {suggestedPpn > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 w-full"
-                    onClick={() => setPpnImpor(suggestedPpn)}
-                  >
-                    {t.ppnImporApply} · {formatIDR(suggestedPpn)}
-                  </Button>
-                )}
-              </div>
-            </CardContent>
-          </Card>
+    <Form {...form}>
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        <div className="grid items-start gap-6 lg:grid-cols-5">
+          <div className="space-y-6 lg:col-span-3">
+            <Card>
+              <CardHeader>
+                <CardTitle>{t.chargesTitle}</CardTitle>
+                <CardDescription>{t.chargesDesc}</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-5 sm:grid-cols-2">
+                {COSTS.map((name) => (
+                  <Field key={name} control={control} name={name} label={t[name]}>
+                    {(field) => (
+                      <CurrencyInput
+                        ref={field.ref}
+                        value={field.value}
+                        onValueChange={(v) => field.onChange(v ?? 0)}
+                      />
+                    )}
+                  </Field>
+                ))}
+                <div className="space-y-2">
+                  <Field control={control} name="ppnImpor" label={t.ppnImpor}>
+                    {(field) => (
+                      <CurrencyInput
+                        ref={field.ref}
+                        value={field.value}
+                        onValueChange={(v) => field.onChange(v ?? 0)}
+                      />
+                    )}
+                  </Field>
+                  {usualPpn > 0 && usualPpn !== ppnImpor && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setValue("ppnImpor", usualPpn, { shouldValidate: true })}
+                    >
+                      {t.ppnImporApply}: {formatIDR(usualPpn)}
+                    </Button>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t.paymentTitle}</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-5 sm:grid-cols-2">
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label>{t.offsetAccount}</Label>
-                <Select
-                  items={offsetItems}
-                  value={offsetAccountId}
-                  onValueChange={(v) => setOffsetAccountId(v ?? "")}
+            <Card>
+              <CardHeader>
+                <CardTitle>{t.paymentTitle}</CardTitle>
+                <CardDescription>{t.paymentDesc}</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-5 sm:grid-cols-2">
+                <Field
+                  control={control}
+                  name="offsetAccountId"
+                  label={t.offsetAccount}
+                  className="sm:col-span-2"
                 >
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Kas / Bank / Hutang" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {offsetAccounts.map((a) => (
-                      <SelectItem key={a.id} value={a.id}>
-                        {a.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>{dict.common.date}</Label>
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t.reference}</Label>
-                <Input value={reference} onChange={(e) => setReference(e.target.value)} />
-              </div>
+                  {(field) => (
+                    <SearchSelect
+                      ref={field.ref}
+                      options={accounts}
+                      placeholder={dict.expenseReq.selectAccount}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    />
+                  )}
+                </Field>
+                <Field control={control} name="date" label={dict.common.date}>
+                  {(field) => (
+                    <DateInput ref={field.ref} value={field.value} onValueChange={field.onChange} />
+                  )}
+                </Field>
+                <Field control={control} name="reference" label={t.reference}>
+                  {(field) => <Input {...field} value={field.value ?? ""} />}
+                </Field>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card className="lg:sticky lg:top-6 lg:col-span-2">
+            <CardHeader>
+              <CardTitle>{t.stackTitle}</CardTitle>
+              <CardDescription>{t.stackDesc}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <dl className="space-y-2 text-sm">
+                <Row label={t.goodsFob} value={fob} />
+                <Row label={`+ ${t.colFreight}`} value={freight} />
+                <Row label={`+ ${t.colInsurance}`} value={insurance} />
+                <Row label={`= ${t.cif}`} value={cif} sum />
+                <Row label={`+ ${t.colBea}`} value={beaMasuk} />
+                <Row label={`= ${t.nilaiImpor}`} value={nilaiImpor} sum />
+                <Row label={t.importCosts} value={costs} />
+                <Row label={t.colPpn} value={ppnImpor} />
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 rounded-md bg-muted/50 px-3 py-2 font-medium">
+                  <dt>{t.offsetTotal}</dt>
+                  <dd className="ml-auto text-lg font-semibold tabular-nums">
+                    {formatIDR(costs + ppnImpor)}
+                  </dd>
+                </div>
+              </dl>
             </CardContent>
           </Card>
         </div>
 
-        {/* Live cost stack + total (pinned alongside the inputs) */}
-        <Card className="lg:sticky lg:top-6 lg:col-span-2">
+        <Card>
           <CardHeader>
-            <CardTitle>{t.stackTitle}</CardTitle>
+            <CardTitle>{t.applyToProducts}</CardTitle>
+            <CardDescription>{t.allocationDesc}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <Row label={t.goodsFob} value={goodsFob} muted />
-            <Row label={`+ ${t.freight}`} value={freight} muted />
-            <Row label={`+ ${t.insurance}`} value={insurance} muted />
-            <Separator />
-            <Row label={`= ${t.cif}`} value={cif} medium />
-            <Row label={`+ ${t.beaMasuk}`} value={beaMasuk} muted />
-            <Separator />
-            <Row label={`= ${t.nilaiImpor}`} value={nilaiImpor} semibold />
-            <div className="flex justify-between text-xs text-muted-foreground">
-              <span>{t.ppnImporBase}</span>
-              <span>{formatIDR(suggestedPpn)}</span>
-            </div>
-            <Separator />
-            <Row label={t.importCosts} value={allocatable} muted />
-            <Row label={t.ppnImpor} value={ppnImpor} muted />
-            <div className="mt-1 flex items-baseline justify-between rounded-md bg-muted/50 px-3 py-2">
-              <span className="font-medium">{t.offsetTotal}</span>
-              <span className="text-lg font-semibold tabular-nums">{formatIDR(allocatable + ppnImpor)}</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Allocation of the import costs into product cost */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t.applyToProducts}</CardTitle>
-          <CardDescription>{t.allocationDesc}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto">
-            <Table>
+          <CardContent>
+            <Table cards>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10" />
-                  <TableHead>{dict.products.sku}</TableHead>
-                  <TableHead className="text-right">{t.inStock}/{t.purchased}</TableHead>
+                  <TableHead>{dict.purchases.product}</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">
+                    {t.inStock} / {t.purchased}
+                  </TableHead>
+                  <TableHead className="hidden text-right lg:table-cell">{t.toInventory}</TableHead>
+                  <TableHead className="hidden text-right lg:table-cell">{t.toCOGS}</TableHead>
                   <TableHead className="text-right">{t.allocated}</TableHead>
-                  <TableHead className="text-right">{t.toCOGS}</TableHead>
-                  <TableHead className="text-right">{t.toInventory}</TableHead>
                   <TableHead className="text-right">{t.newUnitCost}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {lines.map((l) => {
-                  const row = preview.rows.find((r) => r.id === l.id);
+                {goods.map((g) => {
+                  const on = lineIds.includes(g.lineIds[0]);
+                  const row = preview?.rows.find((r) => r.productId === g.productId);
+                  const money = (n: number | undefined) => (n === undefined ? "—" : formatIDR(n));
                   return (
-                    <TableRow key={l.id} className={selected[l.id] ? "" : "opacity-50"}>
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-primary"
-                          checked={!!selected[l.id]}
-                          onChange={(e) =>
-                            setSelected((s) => ({ ...s, [l.id]: e.target.checked }))
-                          }
-                        />
+                    <TableRow key={g.productId} className={cn(!on && "opacity-50")}>
+                      <TableCell className="whitespace-normal max-sm:col-span-2">
+                        <label className="flex items-start gap-3">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 accent-primary"
+                            checked={on}
+                            onChange={(e) => toggle(g, e.target.checked)}
+                          />
+                          <span>
+                            {g.name}
+                            <span className="block font-mono text-xs text-muted-foreground">
+                              {g.sku}
+                            </span>
+                          </span>
+                        </label>
                       </TableCell>
-                      <TableCell>
-                        <div className="font-medium">{l.name}</div>
-                        <div className="font-mono text-xs text-muted-foreground">{l.sku}</div>
+                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                        {qty(g.onHand)} / {qty(g.purchasedQty)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {l.onHand} / {l.purchasedQty}
+                      <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                        {money(row?.toInventory)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.allocated) : "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.toCOGS) : "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row ? formatIDR(row.toInventory) : "—"}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {row && row.newUnitCost !== l.unitCost ? (
-                          <span className="font-medium text-primary">{formatIDR(row.newUnitCost)}</span>
-                        ) : (
-                          formatIDR(l.unitCost)
+                      <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                        {money(row?.toCOGS)}
+                      </TableCell>
+                      <TableCell className="tabular-nums sm:text-right">
+                        <span className="mr-1.5 text-xs text-muted-foreground sm:hidden">
+                          {t.allocated}
+                        </span>
+                        {money(row?.allocated)}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          "text-right tabular-nums",
+                          row && row.newUnitCost !== row.oldUnitCost && "font-medium text-primary"
                         )}
+                      >
+                        <span className="mr-1.5 text-xs font-normal text-muted-foreground sm:hidden">
+                          {t.newUnitCost}
+                        </span>
+                        {formatIDR(row?.newUnitCost ?? g.unitCost)}
                       </TableCell>
                     </TableRow>
                   );
                 })}
               </TableBody>
-              {preview.rows.length > 0 && (
+              {preview && (
                 <TableFooter>
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-right font-medium">{dict.common.total}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(preview.totalToCOGS)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{formatIDR(preview.totalToInventory)}</TableCell>
-                    <TableCell />
+                  <TableRow className="[&_td]:tabular-nums">
+                    <TableCell>{dict.common.total}</TableCell>
+                    <TableCell className="hidden sm:table-cell" />
+                    <TableCell className="hidden text-right lg:table-cell">
+                      {formatIDR(preview.totalToInventory)}
+                    </TableCell>
+                    <TableCell className="hidden text-right lg:table-cell">
+                      {formatIDR(preview.totalToCOGS)}
+                    </TableCell>
+                    <TableCell className="text-right">{formatIDR(preview.total)}</TableCell>
+                    <TableCell className="max-sm:hidden" />
                   </TableRow>
                 </TableFooter>
               )}
             </Table>
-          </div>
-        </CardContent>
-      </Card>
+            {costs > 0 && lineIds.length === 0 && (
+              <p className="mt-3 text-sm text-destructive">{t.noLinesSelected}</p>
+            )}
+          </CardContent>
+        </Card>
 
-      <div className="flex gap-2">
-        <Button onClick={onSubmit} disabled={!canSubmit}>
-          {isSubmitting ? dict.common.saving : t.record}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => router.push(`/purchases/${purchaseId}`)}
-        >
-          {dict.common.cancel}
-        </Button>
-      </div>
-    </div>
+        <div className="flex gap-2">
+          <Button type="submit" disabled={busy}>
+            {busy ? dict.common.saving : t.record}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => go(purchasePage)}>
+            {dict.common.cancel}
+          </Button>
+        </div>
+      </form>
+    </Form>
   );
 }
 
-function Row({
-  label,
-  value,
-  muted,
-  medium,
-  semibold,
-}: {
-  label: string;
-  value: number;
-  muted?: boolean;
-  medium?: boolean;
-  semibold?: boolean;
-}) {
+/** What saving would do to each product, worked out by the server a moment after typing stops. */
+function usePreview(purchaseId: string, lineIds: string[], costs: number) {
+  const [answer, setAnswer] = useState<{ question: string; preview: Preview } | null>(null);
+  const question = costs > 0 && lineIds.length > 0 ? JSON.stringify([lineIds, costs]) : null;
+
+  useEffect(() => {
+    if (!question) return;
+    const [selectedLineIds, totalCost] = JSON.parse(question) as [string[], number];
+    const timer = setTimeout(async () => {
+      const res = await previewLandedCostAction({ purchaseId, selectedLineIds, totalCost });
+      if (res.ok) setAnswer({ question, preview: res.data });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [purchaseId, question]);
+
+  return answer?.question === question ? answer.preview : null;
+}
+
+function Row({ label, value, sum }: { label: string; value: number; sum?: boolean }) {
   return (
-    <div className="flex justify-between">
-      <span className={muted ? "text-muted-foreground" : medium ? "font-medium" : semibold ? "font-semibold" : ""}>
-        {label}
-      </span>
-      <span className={`tabular-nums ${semibold ? "font-semibold" : medium ? "font-medium" : ""}`}>
-        {formatIDR(value)}
-      </span>
+    <div className={cn("flex justify-between gap-4", sum && "border-t pt-2 font-medium")}>
+      <dt className={cn(!sum && "text-muted-foreground")}>{label}</dt>
+      <dd className="tabular-nums">{formatIDR(value)}</dd>
     </div>
   );
 }

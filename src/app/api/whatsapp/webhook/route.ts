@@ -21,11 +21,12 @@ export async function GET(req: Request) {
   return new NextResponse("Forbidden", { status: 403 });
 }
 
-const STATUS_MAP: Record<string, MessageStatus> = {
-  sent: "SENT",
-  delivered: "DELIVERED",
-  read: "READ",
-  failed: "FAILED",
+// What WhatsApp reports, and the statuses it may follow. The reports can arrive
+// in the wrong order, and a message that was read must not go back to delivered.
+const STATUS_AFTER: Record<string, { status: MessageStatus; from: MessageStatus[] }> = {
+  delivered: { status: "DELIVERED", from: ["SENT"] },
+  read: { status: "READ", from: ["SENT", "DELIVERED"] },
+  failed: { status: "FAILED", from: ["SENT"] },
 };
 
 // POST: incoming messages and delivery-status updates.
@@ -116,16 +117,18 @@ export async function POST(req: Request) {
         const statuses = (value.statuses as Record<string, unknown>[] | undefined) ?? [];
         for (const s of statuses) {
           const waId = s.id ? String(s.id) : null;
-          const mapped = STATUS_MAP[String(s.status ?? "")];
-          if (!waId || !mapped) continue;
-          await prisma.whatsappMessage
-            .update({ where: { waMessageId: waId }, data: { status: mapped } })
-            .catch(() => null); // status for a message we didn't log — ignore
+          const next = STATUS_AFTER[String(s.status ?? "")];
+          if (!waId || !next) continue;
+          await prisma.whatsappMessage.updateMany({
+            where: { waMessageId: waId, status: { in: next.from } },
+            data: { status: next.status },
+          });
         }
       }
     }
-  } catch {
-    // Never 500 back to Meta — it would retry forever. Swallow and ack.
+  } catch (err) {
+    // Never 500 back to Meta — it would retry forever. Log it and ack.
+    console.error("WhatsApp webhook", err);
   }
 
   return NextResponse.json({ ok: true });

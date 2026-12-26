@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { quantityField } from "@/lib/validation/quantity";
 
 export const PRODUCT_CATEGORIES = ["SPAREPART", "COMPONENT", "BICYCLE", "PACKAGING"] as const;
 
 export const productComponentSchema = z.object({
   componentId: z.string().min(1, "Component is required"),
-  quantity: z.number().positive("Quantity must be greater than zero"),
+  quantity: quantityField,
 });
 
 export const productSchema = z

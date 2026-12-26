@@ -1,51 +1,65 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import { saleSchema, type SaleInput } from "@/lib/validation/sale";
-import { recordSale } from "@/server/services/sales.service";
+import { mutate, requireAccounting } from "@/server/action";
+import { isPosted } from "@/server/sale-status";
 import { assertCreditOk } from "@/server/services/credit.service";
-import { ppnOn, resolveSaleDiscount } from "@/lib/company";
+import { deleteSale, recordSale, saleFigures, updateSale } from "@/server/services/sales.service";
 
-async function requireUser() {
-  const session = await auth();
-  if (!session?.user) throw new Error("Not authenticated");
-  return session.user;
+type Options = {
+  /** Someone saw which credit rule this breaks and chose to go ahead. */
+  override?: boolean;
+};
+
+/** What the toko owes for a sale: the goods after discount, and PPN. */
+function invoiceTotal(input: SaleInput) {
+  const { figures } = saleFigures(input);
+  return figures.totalAmount.plus(figures.ppnAmount).toNumber();
 }
 
-export async function recordSaleAction(
-  input: SaleInput,
-  options?: { override?: boolean }
-) {
-  const user = await requireUser();
-  const parsed = saleSchema.parse(input);
-
-  // Credit control: block credit sales that breach the toko's limits unless the
-  // user has acknowledged the warning (override). The toko owes net goods (after
-  // potongan) + PPN, so the exposure checked is that gross amount.
-  const subtotal = parsed.lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
-  const discount = resolveSaleDiscount(subtotal, parsed);
-  const netTotal = subtotal - discount.amount;
-  const saleTotal = netTotal + (parsed.isPpn ? ppnOn(netTotal) : 0);
-  await assertCreditOk(parsed.customerId, parsed.paymentAccountId, saleTotal, options?.override);
-
-  const sale = await recordSale({
-    date: parsed.date,
-    dueDate: parsed.dueDate,
-    customerId: parsed.customerId,
-    salesmanId: parsed.salesmanId,
-    paymentAccountId: parsed.paymentAccountId,
-    reference: parsed.reference,
-    isPpn: parsed.isPpn,
-    fakturNumber: parsed.fakturNumber,
-    discountRatePct: parsed.discountRatePct,
-    discountAmount: parsed.discountAmount,
-    createdById: user.id,
-    lines: parsed.lines,
+export async function recordSaleAction(input: SaleInput, options?: Options) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const sale = saleSchema.parse(input);
+    await assertCreditOk(
+      sale.customerId,
+      sale.paymentAccountId,
+      invoiceTotal(sale),
+      options?.override
+    );
+    const { id } = await recordSale({ ...sale, createdById: user.id });
+    return { id };
   });
+}
 
-  revalidatePath("/sales");
-  revalidatePath("/products");
-  revalidatePath("/journal-entries");
-  return { id: sale.id };
+export async function updateSaleAction(id: string, input: SaleInput, options?: Options) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    const sale = saleSchema.parse(input);
+    const before = await prisma.sale.findUnique({ where: { id } });
+    // Only what the toko will owe on top of what this invoice already added.
+    const owed =
+      before &&
+      isPosted(before.status) &&
+      before.customerId === sale.customerId &&
+      before.paymentAccountId === sale.paymentAccountId
+        ? Number(before.totalAmount) + Number(before.ppnAmount)
+        : 0;
+    await assertCreditOk(
+      sale.customerId,
+      sale.paymentAccountId,
+      invoiceTotal(sale) - owed,
+      options?.override
+    );
+    await updateSale(id, sale, user.id);
+    return { id };
+  });
+}
+
+export async function deleteSaleAction(id: string) {
+  return mutate(async () => {
+    const user = await requireAccounting();
+    await deleteSale(id, user.id);
+  });
 }
