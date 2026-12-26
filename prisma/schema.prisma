@@ -233,6 +233,7 @@ model Account {
   fixedAssetsAsCost    FixedAsset[] @relation("FixedAssetCostAccount")
   fixedAssetsAsAccum   FixedAsset[] @relation("FixedAssetAccumAccount")
   fixedAssetsAsExpense FixedAsset[] @relation("FixedAssetExpenseAccount")
+  bankStatements       BankStatement[]
 
   @@index([type])
 }
@@ -263,6 +264,7 @@ model JournalEntry {
   assetEvent        AssetEvent?        @relation("AssetEventJournal")
   loanEvent         LoanEvent?         @relation("LoanEventJournal")
   assemblyOrder     AssemblyOrder?     @relation("AssemblyJournal")
+  bankMatches       BankMatchEntry[]
 
   @@index([date])
 }
@@ -304,6 +306,8 @@ model Product {
   // Per-unit assembly labor (commission) capitalized into an assembled bike's
   // cost on each build. Ignored unless `assembled` is true.
   assemblyCommission Decimal     @default(0) @db.Decimal(18, 2)
+  // Buy again before the stock drops below this. Null = go by sales speed only.
+  minStock       Decimal?        @db.Decimal(18, 3)
   createdAt      DateTime        @default(now())
 
   purchaseLines    PurchaseLine[]
@@ -386,6 +390,8 @@ model Supplier {
   npwp           String?
   isActive       Boolean   @default(true)
   openingBalance Decimal   @default(0) @db.Decimal(18, 2)
+  // Days between ordering and the goods arriving. Null = not filled in.
+  leadDays       Int?
 
   purchases Purchase[]
   payments  Payment[]
@@ -806,7 +812,11 @@ model Sale {
   // be overridden per sale; kept on the sale so history stays accurate.
   salesmanId            String?
   salesman              Salesman?    @relation(fields: [salesmanId], references: [id])
+  // The invoice number, such as AAP/2027/0001. Handed out when the sale is posted
+  // unless somebody types one (services/invoice-number.ts).
   reference             String?
+  // The number of the customer's own order (No. PO), when they gave one.
+  customerPo            String?
   paymentAccountId      String
   paymentAccount        Account      @relation("SalePaymentAccount", fields: [paymentAccountId], references: [id])
   // Net goods subtotal AFTER any whole-nota discount (revenue). The gross
@@ -1091,4 +1101,65 @@ model CustomerRebate {
   @@unique([customerId, year, quarter])
   @@index([customerId])
   @@index([status])
+}
+
+// ── Bank matching ───────────────────────────────────────────────────────────
+// What the bank says happened on one of our accounts. It never touches the books:
+// the lines are only compared with the journal entries on that account.
+
+model BankStatement {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id])
+  fileName    String
+  // The first and last day the file covers.
+  periodStart DateTime
+  periodEnd   DateTime
+  createdById String
+  createdAt   DateTime @default(now())
+
+  lines BankLine[]
+
+  @@index([accountId])
+}
+
+model BankLine {
+  id          String        @id @default(cuid())
+  statementId String
+  statement   BankStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  // The place in the file, oldest first.
+  position    Int
+  date        DateTime
+  description String
+  // Money in is positive, money out is negative.
+  amount      Decimal       @db.Decimal(18, 2)
+  // The bank's balance after this line, when the file has it.
+  balance     Decimal?      @db.Decimal(18, 2)
+  matchId     String?
+  match       BankMatch?    @relation(fields: [matchId], references: [id], onDelete: SetNull)
+
+  @@index([statementId])
+  @@index([date])
+  @@index([matchId])
+}
+
+// Lines and entries that somebody paired by hand. Pairs with the same amount are
+// found by themselves each time and are not stored.
+model BankMatch {
+  id          String   @id @default(cuid())
+  createdById String
+  createdAt   DateTime @default(now())
+
+  lines   BankLine[]
+  entries BankMatchEntry[]
+}
+
+model BankMatchEntry {
+  matchId        String
+  match          BankMatch    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  journalEntryId String
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+
+  @@id([matchId, journalEntryId])
+  @@index([journalEntryId])
 }

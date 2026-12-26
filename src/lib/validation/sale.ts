@@ -15,7 +15,9 @@ export const saleSchema = z.object({
   customerId: z.string().min(1, "Customer is required"),
   salesmanId: z.string().optional().or(z.literal("")),
   paymentAccountId: z.string().min(1, "Payment account is required"),
-  reference: z.string().optional(),
+  // The invoice number. Left empty, the sale gets the next one.
+  reference: z.string().max(60).optional(),
+  customerPo: z.string().max(120).optional(),
   // PPN (output VAT): charge an 11%-effective Faktur Pajak on this sale.
   isPpn: z.boolean().optional(),
   fakturNumber: z.string().max(60).optional(),

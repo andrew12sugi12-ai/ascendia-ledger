@@ -41,6 +41,7 @@ export default async function EditSalePage({ params }: { params: Promise<{ id: s
             salesmanId: sale.salesmanId ?? "",
             paymentAccountId: sale.paymentAccountId,
             reference: sale.reference ?? "",
+            customerPo: sale.customerPo ?? "",
             isPpn: sale.isPpn,
             fakturNumber: sale.fakturNumber ?? "",
             discountRatePct: sale.discountRatePct == null ? undefined : Number(sale.discountRatePct),

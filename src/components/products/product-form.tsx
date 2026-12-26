@@ -124,6 +124,18 @@ export function ProductForm({
             />
           )}
         </Field>
+        {hasStock && (
+          <Field control={control} name="minStock" label={t.minStock} help={t.minStockHelp}>
+            {(field) => (
+              <NumberInput
+                ref={field.ref}
+                placeholder={dict.common.optional}
+                value={field.value}
+                onValueChange={field.onChange}
+              />
+            )}
+          </Field>
+        )}
 
         {isBike && (
           <div className="space-y-4 rounded-md border p-4">

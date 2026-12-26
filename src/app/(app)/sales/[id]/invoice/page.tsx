@@ -78,6 +78,11 @@ export default async function SaleInvoicePage({
           <p className="text-sm">
             {dict.reports.invoiceNo}: {sale.reference || sale.id.slice(0, 8).toUpperCase()}
           </p>
+          {sale.customerPo && (
+            <p className="text-sm">
+              {dict.reports.poNo}: {sale.customerPo}
+            </p>
+          )}
           {sale.isPpn && sale.fakturNumber && (
             <p className="text-sm">
               {dict.sales.fakturNumber}: {sale.fakturNumber}

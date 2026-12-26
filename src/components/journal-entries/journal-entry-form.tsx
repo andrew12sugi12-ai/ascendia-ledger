@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
+import { BankNote } from "@/components/bank/bank-note";
 import { Button } from "@/components/ui/button";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { DateInput } from "@/components/ui/date-input";
@@ -26,16 +27,23 @@ import { businessToday } from "@/lib/report-dates";
 import { cn } from "@/lib/utils";
 import { journalEntrySchema, type JournalEntryInput } from "@/lib/validation/journal";
 import { createJournalEntryAction, updateJournalEntryAction } from "@/server/actions/journal.actions";
+import type { BankPrefill } from "@/server/services/bank.service";
 
 const EMPTY_LINE = { accountId: "", debit: 0, credit: 0, description: "" };
+/** Money that comes in is a debit on the bank's own line, and a credit on the other. */
+const sides = ({ amount, moneyIn }: BankPrefill, own: boolean) =>
+  moneyIn === own ? { debit: amount, credit: 0 } : { debit: 0, credit: amount };
 const COLUMNS =
   "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_9.5rem_9.5rem_2rem]";
 
 export function JournalEntryForm({
   accounts,
+  bankLine,
   entry,
 }: {
   accounts: Option[];
+  /** The line of the bank statement this entry is recorded from. */
+  bankLine?: BankPrefill;
   /** The entry being edited. */
   entry?: { id: string; values: JournalEntryInput };
 }) {
@@ -45,12 +53,24 @@ export function JournalEntryForm({
 
   const form = useForm<JournalEntryInput>({
     resolver: zodResolver(journalEntrySchema),
-    defaultValues: entry?.values ?? {
-      date: businessToday(),
-      memo: "",
-      reference: "",
-      lines: [EMPTY_LINE, EMPTY_LINE],
-    },
+    defaultValues:
+      entry?.values ??
+      (bankLine
+        ? {
+            date: bankLine.date,
+            memo: bankLine.description,
+            reference: "",
+            lines: [
+              { ...EMPTY_LINE, accountId: bankLine.accountId, ...sides(bankLine, true) },
+              { ...EMPTY_LINE, ...sides(bankLine, false) },
+            ],
+          }
+        : {
+            date: businessToday(),
+            memo: "",
+            reference: "",
+            lines: [EMPTY_LINE, EMPTY_LINE],
+          }),
   });
   const { control } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
@@ -65,13 +85,14 @@ export function JournalEntryForm({
       () => (entry ? updateJournalEntryAction(entry.id, values) : createJournalEntryAction(values)),
       ({ id }) => {
         toast.success(entry ? t.entryUpdated : t.entryCreated);
-        go(`/journal-entries/${id}`);
+        go(bankLine?.back ?? `/journal-entries/${id}`);
       }
     );
 
   return (
     <Form {...form}>
       <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+        {bankLine && <BankNote line={bankLine} />}
         <div className="grid gap-4 sm:grid-cols-3">
           <Field control={control} name="date" label={dict.common.date}>
             {(field) => (

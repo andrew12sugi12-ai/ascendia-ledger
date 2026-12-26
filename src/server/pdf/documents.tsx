@@ -67,6 +67,7 @@ function Letterhead() {
 // ---------------- Invoice / Faktur ----------------
 export interface InvoicePdfData {
   no: string;
+  customerPo?: string;
   date: string;
   dueDate?: string;
   isPpn: boolean;
@@ -96,6 +97,7 @@ export function invoicePdf(d: InvoicePdfData): Pdf {
               Faktur Penjualan{d.isPpn ? ` (${d.ppnLabel})` : ""}
             </Text>
             <Text>No. Faktur: {d.no}</Text>
+            {d.customerPo ? <Text>No. PO: {d.customerPo}</Text> : null}
             {d.isPpn && d.fakturNumber ? <Text>No. Seri Faktur: {d.fakturNumber}</Text> : null}
             {d.isPpn && d.npwp ? <Text>NPWP: {d.npwp}</Text> : null}
           </View>

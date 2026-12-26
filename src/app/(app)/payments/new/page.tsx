@@ -1,6 +1,8 @@
 import { PaymentForm } from "@/components/payments/payment-form";
+import { findByName } from "@/lib/bank-match";
 import { getDict } from "@/lib/i18n/server";
 import { accountOption, listCashBankAccounts } from "@/server/services/accounts.service";
+import { getBankPrefill } from "@/server/services/bank.service";
 import {
   balanceOf,
   loadCustomerAccounts,
@@ -12,9 +14,10 @@ import { listActiveSuppliers } from "@/server/services/suppliers.service";
 export default async function NewPaymentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; customerId?: string; supplierId?: string }>;
+  searchParams: Promise<{ type?: string; customerId?: string; supplierId?: string; bankLine?: string }>;
 }) {
   const [dict, params] = await Promise.all([getDict(), searchParams]);
+  const bankLine = await getBankPrefill(params.bankLine);
   // Someone no longer active may still have a bill to settle.
   const [customers, suppliers, accounts, customerAccounts, supplierAccounts] = await Promise.all([
     listActiveCustomers(params.customerId),
@@ -23,6 +26,10 @@ export default async function NewPaymentPage({
     loadCustomerAccounts(),
     loadSupplierAccounts(),
   ]);
+
+  // The bank often writes down who sent the money.
+  const named = (list: { id: string; name: string }[]) =>
+    bankLine && findByName(list, bankLine.description);
 
   return (
     <div className="space-y-6">
@@ -39,8 +46,9 @@ export default async function NewPaymentPage({
             ? "SUPPLIER_PAYMENT"
             : "CUSTOMER_RECEIPT"
         }
-        defaultCustomerId={params.customerId}
-        defaultSupplierId={params.supplierId}
+        defaultCustomerId={params.customerId ?? named(customers)}
+        defaultSupplierId={params.supplierId ?? named(suppliers)}
+        bankLine={bankLine}
       />
     </div>
   );

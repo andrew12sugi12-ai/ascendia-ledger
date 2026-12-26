@@ -38,7 +38,7 @@ export function SalesmanOrderForm({
     defaultValues: {
       customerId: "",
       salesmanId: "",
-      reference: "",
+      customerPo: "",
       isPpn: false,
       lines: [{ productId: "", quantity: 1, unitPrice: 0 }],
     },
@@ -86,7 +86,7 @@ export function SalesmanOrderForm({
               )}
             </Field>
           )}
-          <Field control={control} name="reference" label={t.reference}>
+          <Field control={control} name="customerPo" label={dict.sales.customerPo}>
             {(field) => (
               <Input placeholder={t.optional} {...field} value={field.value ?? ""} />
             )}

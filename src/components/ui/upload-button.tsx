@@ -6,22 +6,29 @@ import { useI18n } from "@/components/i18n-provider";
 import { buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/components/use-action";
 import type { ActionResult } from "@/lib/action-result";
-import { UPLOAD_TYPES, uploadProblem } from "@/lib/upload-rules";
+import { UPLOAD_TYPES, uploadProblem, type UploadProblem } from "@/lib/upload-rules";
 import { cn } from "@/lib/utils";
 
-/** Pick a photo or PDF and send it straight away. */
-export function UploadButton({
+/** Pick a file and send it straight away: a photo or PDF, unless told otherwise. */
+export function UploadButton<T>({
   label,
-  done,
   record,
   action,
+  onDone,
+  types = UPLOAD_TYPES,
+  check = uploadProblem,
+  hint,
+  size = "xs",
 }: {
   label: string;
-  /** The message once it is sent. */
-  done: string;
   /** The form field that names what the file belongs to, and its id. */
   record: [field: string, id: string];
-  action: (form: FormData) => Promise<ActionResult<unknown>>;
+  action: (form: FormData) => Promise<ActionResult<T>>;
+  onDone: (data: T) => void;
+  types?: string[];
+  check?: (file: File) => UploadProblem | null;
+  hint?: string;
+  size?: "xs" | "default";
 }) {
   const { dict, locale } = useI18n();
   const { run, busy } = useAction();
@@ -29,7 +36,7 @@ export function UploadButton({
 
   function send(file: File | undefined) {
     if (!file) return;
-    const problem = uploadProblem(file);
+    const problem = check(file);
     if (problem) {
       toast.error(problem[locale === "id" ? 1 : 0]);
       return;
@@ -37,24 +44,21 @@ export function UploadButton({
     const form = new FormData();
     form.set(...record);
     form.set("file", file);
-    run(
-      () => action(form),
-      () => toast.success(done)
-    );
+    run(() => action(form), onDone);
   }
 
   return (
     <label
-      title={dict.payments.proofHint}
+      title={hint ?? dict.payments.proofHint}
       className={cn(
-        buttonVariants({ variant: "outline", size: "xs" }),
+        buttonVariants({ variant: size === "xs" ? "outline" : "default", size }),
         "focus-within:ring-3 focus-within:ring-ring/50",
         busy ? "cursor-wait opacity-50" : "cursor-pointer"
       )}
     >
       <input
         type="file"
-        accept={UPLOAD_TYPES.join()}
+        accept={types.join()}
         className="sr-only"
         disabled={busy}
         onChange={(e) => {

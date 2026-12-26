@@ -63,7 +63,7 @@ function OrderCard({ order, credit, dict }: { order: Order; credit: CreditSnapsh
               day(order.createdAt),
               order.customer.city,
               order.salesman && `${t.salesman}: ${order.salesman}`,
-              order.reference,
+              order.customerPo && `PO ${order.customerPo}`,
             ]
               .filter(Boolean)
               .join(" · ")}

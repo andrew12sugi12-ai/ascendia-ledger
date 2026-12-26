@@ -35,6 +35,9 @@ export const COMPANY_TAX = {
   ppnDppFactor: 11 / 12,
 } as const;
 
+/** What every invoice number starts with: AAP/2027/0001. */
+export const INVOICE_PREFIX = "AAP";
+
 /** Effective PPN rate for non-luxury goods (≈ 0.11). */
 export const PPN_EFFECTIVE_RATE = COMPANY_TAX.ppnRate * COMPANY_TAX.ppnDppFactor;
 

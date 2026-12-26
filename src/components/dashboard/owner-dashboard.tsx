@@ -15,9 +15,9 @@ import {
   getSalesDrivers,
   getStockMovement,
   overdueByCustomer,
-  runningOut,
   stockValueByMovement,
 } from "@/server/services/dashboard.service";
+import { getReorderList } from "@/server/services/reorder.service";
 import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
   BarList,
@@ -109,7 +109,7 @@ export async function OwnerDashboard({ dict, locale }: { dict: Dict; locale: Loc
   const pace = (now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()) * 100;
 
   const stockValue = stockValueByMovement(stock);
-  const lowStock = runningOut(stock);
+  const { rows: lowStock } = await getReorderList(stock);
 
   // ── What needs a decision, most serious first
   const attention: StatusItem[] = [];
@@ -158,7 +158,7 @@ export async function OwnerDashboard({ dict, locale }: { dict: Dict; locale: Loc
       status: "warn",
       text: fill(t.runningOut, { n: lowStock.length }),
       detail: lowStock.slice(0, 3).map((i) => i.name).join(", "),
-      href: "/products",
+      href: "/products/reorder",
     });
 
   // ── Headline comparisons

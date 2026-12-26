@@ -47,6 +47,7 @@ export function SaleForm(props: Props) {
       salesmanId: "",
       paymentAccountId: "",
       reference: "",
+      customerPo: "",
       isPpn: false,
       fakturNumber: "",
       lines: [{ productId: "", quantity: 1, unitPrice: 0 }],
@@ -122,7 +123,7 @@ function SaleFields({
 
   return (
     <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field control={control} name="customerId" label={dict.sales.customer}>
           {(field) => (
             <SearchSelect
@@ -188,7 +189,10 @@ function SaleFields({
             />
           )}
         </Field>
-        <Field control={control} name="reference" label={dict.common.reference}>
+        <Field control={control} name="reference" label={dict.sales.invoiceNo}>
+          {(field) => <Input placeholder={dict.sales.automatic} {...field} />}
+        </Field>
+        <Field control={control} name="customerPo" label={dict.sales.customerPo}>
           {(field) => <Input placeholder={dict.common.optional} {...field} />}
         </Field>
       </div>

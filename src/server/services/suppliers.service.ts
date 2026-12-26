@@ -30,6 +30,7 @@ const supplierData = (input: SupplierInput) => ({
   address: input.address,
   npwp: normalizeNpwp(input.npwp),
   isActive: input.isActive,
+  leadDays: input.leadDays ?? null,
 });
 
 export async function createSupplier(input: SupplierInput, userId: string) {

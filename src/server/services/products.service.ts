@@ -121,6 +121,7 @@ const productData = (input: ProductInput) => ({
   category: input.category,
   unitPrice: input.unitPrice ?? 0,
   isActive: input.isActive,
+  minStock: input.minStock ?? null,
   assembled: input.assembled ?? false,
   assemblyCommission: input.assemblyCommission ?? 0,
 });

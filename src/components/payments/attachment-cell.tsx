@@ -1,6 +1,7 @@
 "use client";
 
 import { Paperclip } from "lucide-react";
+import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { buttonVariants } from "@/components/ui/button";
 import { UploadButton } from "@/components/ui/upload-button";
@@ -18,7 +19,7 @@ export function AttachmentCell({
     return (
       <UploadButton
         label={t.uploadProof}
-        done={t.proofUploaded}
+        onDone={() => toast.success(t.proofUploaded)}
         record={["paymentId", paymentId]}
         action={uploadPaymentAttachmentAction}
       />

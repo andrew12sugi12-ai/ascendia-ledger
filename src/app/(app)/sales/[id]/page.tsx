@@ -94,7 +94,9 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
       <Details
         rows={[
           [dict.common.date, day(sale.date)],
-          [dict.common.reference, sale.reference],
+          // An order has no invoice number until it is approved.
+          [t.invoiceNo, posted && sale.reference],
+          [t.customerPo, sale.customerPo ?? (!posted && sale.reference)],
           [dict.contacts.salesman, sale.salesman?.name],
           [t.receivedVia, `${sale.paymentAccount.code} — ${sale.paymentAccount.name}`],
           [dict.contacts.dueDate, due && day(due)],

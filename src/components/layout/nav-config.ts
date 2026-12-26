@@ -5,6 +5,7 @@ import {
   BookOpen,
   NotebookPen,
   Package,
+  PackagePlus,
   ShoppingCart,
   Receipt,
   Undo2,
@@ -35,6 +36,8 @@ import {
   HandCoins,
   Building2,
   Hammer,
+  ListChecks,
+  DatabaseBackup,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "@/components/i18n-provider";
@@ -130,6 +133,7 @@ export function useNavSections(role: Role | undefined): NavSection[] {
       label: t.inventory,
       links: [
         { href: "/products", label: t.products, icon: Package },
+        { href: "/products/reorder", label: dict.reorder.title, icon: PackagePlus },
         { href: "/warehouse/assembly", label: dict.assembly.title, icon: Hammer },
       ],
     },
@@ -142,6 +146,7 @@ export function useNavSections(role: Role | undefined): NavSection[] {
         { href: "/returns", label: dict.returns.newReturn, icon: Undo2 },
         { href: "/expenses", label: t.expenses, icon: Wallet },
         { href: "/payments", label: t.payments, icon: Banknote },
+        { href: "/bank", label: dict.bank.title, icon: ListChecks },
       ],
     },
     {
@@ -206,6 +211,7 @@ export function useNavSections(role: Role | undefined): NavSection[] {
               { href: "/notes", label: dict.notes.title, icon: KeyRound },
               { href: "/audit-log", label: dict.admin.auditLog, icon: ScrollText },
               { href: "/period-lock", label: dict.admin.periodLock, icon: Lock },
+              { href: "/backup", label: dict.backup.title, icon: DatabaseBackup },
               { href: "/reset-data", label: dict.reset.title, icon: RotateCcw },
             ],
           },

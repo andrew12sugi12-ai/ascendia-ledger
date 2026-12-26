@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -95,7 +96,7 @@ export function MyExpenseRequests({ rows }: { rows: ExpenseRequestRow[] }) {
                   {open && (r.status === "NEEDS_PROOF" || !r.hasProof) && (
                     <UploadButton
                       label={t.addProof}
-                      done={t.proofSent}
+                      onDone={() => toast.success(t.proofSent)}
                       record={["id", r.id]}
                       action={uploadExpenseProofAction}
                     />

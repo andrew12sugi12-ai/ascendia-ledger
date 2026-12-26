@@ -47,7 +47,7 @@ export default async function SalesPage({
           <TableRow>
             <TableHead className="hidden sm:table-cell">{dict.common.date}</TableHead>
             <TableHead>{dict.sales.customer}</TableHead>
-            <TableHead className="hidden md:table-cell">{dict.common.reference}</TableHead>
+            <TableHead className="hidden md:table-cell">{dict.sales.invoiceNo}</TableHead>
             <TableHead className="hidden lg:table-cell">{dict.contacts.dueDate}</TableHead>
             <TableHead className="hidden sm:table-cell">{dict.sales.paymentStatus}</TableHead>
             <TableHead className="text-right">{dict.common.total}</TableHead>
@@ -75,6 +75,9 @@ export default async function SalesPage({
                 </TableCell>
                 <TableCell className="hidden whitespace-normal md:table-cell">
                   {sale.reference || "—"}
+                  {sale.customerPo && (
+                    <span className="block text-xs text-muted-foreground">PO {sale.customerPo}</span>
+                  )}
                 </TableCell>
                 <TableCell className="hidden lg:table-cell">
                   {sale.dueDate?.toLocaleDateString("id-ID") ?? "—"}

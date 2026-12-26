@@ -16,6 +16,8 @@ export const productSchema = z
     category: z.enum(PRODUCT_CATEGORIES),
     unitPrice: z.number().min(0, "Price must be zero or more").optional(),
     isActive: z.boolean(),
+    // Buy again before the stock drops below this. Empty: go by sales speed only.
+    minStock: z.number().min(0, "Quantity must be zero or more").optional(),
     openingQuantity: z.number().min(0, "Quantity must be zero or more").optional(),
     openingUnitCost: z.number().min(0, "Unit cost must be zero or more").optional(),
     // Bill of materials. When present (non-empty) this product is a bike: its

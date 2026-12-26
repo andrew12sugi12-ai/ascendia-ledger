@@ -17,17 +17,22 @@ import { getDict } from "@/lib/i18n/server";
 import { monthRange } from "@/lib/report-dates";
 import { deleteExpenseAction } from "@/server/actions/expenses.actions";
 import { accountOption, listCashBankAccounts } from "@/server/services/accounts.service";
+import { getBankPrefill } from "@/server/services/bank.service";
 import { listExpenses } from "@/server/services/expenses.service";
 
 export default async function ExpensesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; bankLine?: string }>;
 }) {
   const [dict, params] = await Promise.all([getDict(), searchParams]);
   const t = dict.expenses;
   const { start, end } = monthRange(params.month);
-  const [expenses, accounts] = await Promise.all([listExpenses(start, end), listCashBankAccounts()]);
+  const [expenses, accounts, bankLine] = await Promise.all([
+    listExpenses(start, end),
+    listCashBankAccounts(),
+    getBankPrefill(params.bankLine),
+  ]);
 
   const totalByCategory = new Map<string, number>();
   for (const e of expenses) {
@@ -41,9 +46,7 @@ export default async function ExpensesPage({
         <MonthFilter defaultValue={monthRange().month} />
       </div>
 
-      <ExpenseForm
-        accounts={accounts.map(accountOption)}
-      />
+      <ExpenseForm accounts={accounts.map(accountOption)} bankLine={bankLine} />
 
       <div className="flex flex-wrap gap-3 text-sm">
         {[...totalByCategory].map(([category, amount]) => (

@@ -6,6 +6,7 @@ import { UserError } from "@/server/errors";
 import { isPosted, POSTED } from "@/server/sale-status";
 import { logAudit } from "@/server/services/audit.service";
 import { loadCustomerAccounts, openDocuments, openIds } from "@/server/services/balances.service";
+import { invoiceNumber } from "@/server/services/invoice-number";
 import {
   postIfWorth,
   syncJournalEntry,
@@ -37,7 +38,10 @@ export type RecordSaleInput = SaleFigures & {
   customerId: string;
   salesmanId?: string | null;
   paymentAccountId: string;
+  /** The invoice number; the next one of the series when empty. */
   reference?: string | null;
+  /** The number of the customer's own order. */
+  customerPo?: string | null;
   createdById: string;
   fakturNumber?: string | null;
 };
@@ -169,11 +173,12 @@ export async function recordSale(input: RecordSaleInput) {
     await saveStock(tx, stock);
     const totalCOGS = sumOf(saleLines.map((l) => l.lineCOGS));
 
+    const reference = await invoiceNumber(tx, { date: input.date, typed: input.reference });
     const entries = await saleEntries(tx, {
       ...figures,
       totalCOGS,
       date: input.date,
-      reference: input.reference,
+      reference,
       paymentAccountId: input.paymentAccountId,
       userId: input.createdById,
     });
@@ -186,7 +191,8 @@ export async function recordSale(input: RecordSaleInput) {
         customerId: input.customerId,
         salesmanId: input.salesmanId || null,
         paymentAccountId: input.paymentAccountId,
-        reference: input.reference?.trim() || null,
+        reference,
+        customerPo: input.customerPo?.trim() || null,
         fakturNumber: input.fakturNumber?.trim() || null,
         revenueJournalEntryId: await postIfWorth(entries.revenue, tx),
         cogsJournalEntryId: await postIfWorth(entries.cogs, tx),
@@ -350,11 +356,17 @@ export async function updateSale(
       });
     }
 
+    const reference = await invoiceNumber(tx, {
+      date: input.date,
+      typed: input.reference,
+      saleId,
+      current: sale.reference,
+    });
     const entries = await saleEntries(tx, {
       ...figures,
       totalCOGS,
       date: input.date,
-      reference: input.reference,
+      reference,
       paymentAccountId: input.paymentAccountId,
       userId,
       fromOrder: !!sale.approvedAt,
@@ -369,7 +381,8 @@ export async function updateSale(
         customerId: input.customerId,
         salesmanId: input.salesmanId || null,
         paymentAccountId: input.paymentAccountId,
-        reference: input.reference?.trim() || null,
+        reference,
+        customerPo: input.customerPo?.trim() || null,
         fakturNumber: input.fakturNumber?.trim() || null,
         revenueJournalEntryId: await syncJournalEntry(
           sale.revenueJournalEntryId,
@@ -384,8 +397,9 @@ export async function updateSale(
       {
         saleId,
         customer: sale.customer.name,
-        reference: input.reference,
+        reference,
         before: {
+          reference: sale.reference,
           date: sale.date,
           totalAmount: sale.totalAmount,
           ppnAmount: sale.ppnAmount,
@@ -490,6 +504,7 @@ export async function listSales(filter: ListFilter) {
       ? [
           { customer: { name: text } },
           { reference: text },
+          { customerPo: text },
           { fakturNumber: text },
           // An invoice without a number of its own is known by the start of its id.
           { id: { startsWith: q.toLowerCase() } },
@@ -523,6 +538,7 @@ export async function listSales(filter: ListFilter) {
       dueDate: r.dueDate,
       status: r.status,
       reference: r.reference,
+      customerPo: r.customerPo,
       customer: r.customer.name,
       total: Number(r.totalAmount) + Number(r.ppnAmount),
       open: open.get(r.id) ?? null,

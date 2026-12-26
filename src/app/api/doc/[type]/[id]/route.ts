@@ -58,6 +58,7 @@ export async function GET(
     const code = sale.reference || sale.id.slice(0, 8).toUpperCase();
     element = invoicePdf({
       no: code,
+      customerPo: sale.customerPo || undefined,
       date: dmy(sale.date),
       dueDate: due ? dmy(due) : undefined,
       isPpn: sale.isPpn,

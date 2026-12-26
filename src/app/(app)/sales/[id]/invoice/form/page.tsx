@@ -65,6 +65,11 @@ export default async function SaleInvoiceFormPage({
           <p>
             {r.invoiceNo}: {sale.reference || sale.id.slice(0, 8).toUpperCase()}
           </p>
+          {sale.customerPo && (
+            <p>
+              {r.poNo}: {sale.customerPo}
+            </p>
+          )}
           {sale.isPpn && sale.fakturNumber && (
             <p>
               {dict.sales.fakturNumber}: {sale.fakturNumber}

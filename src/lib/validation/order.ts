@@ -5,7 +5,8 @@ import { saleLineSchema } from "@/lib/validation/sale";
 export const draftOrderSchema = z.object({
   customerId: z.string().min(1, "Choose a customer"),
   salesmanId: z.string().nullish(),
-  reference: z.string().max(120).nullish(),
+  // The number of the toko's own order (No. PO).
+  customerPo: z.string().max(120).nullish(),
   isPpn: z.boolean().optional(),
   discountRatePct: z.number().min(0).max(100).nullish(),
   discountAmount: z.number().min(0).nullish(),

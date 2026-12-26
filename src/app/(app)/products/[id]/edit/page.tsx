@@ -41,6 +41,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
           category: product.category,
           unitPrice: Number(product.unitPrice),
           isActive: product.isActive,
+          minStock: product.minStock === null ? undefined : Number(product.minStock),
           components: product.components.map((c) => ({
             componentId: c.componentId,
             quantity: Number(c.quantity),

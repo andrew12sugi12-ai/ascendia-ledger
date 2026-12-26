@@ -4,7 +4,9 @@ import { dueDateFromTerms } from "@/lib/due";
 import { businessToday } from "@/lib/report-dates";
 import { sellableUnits, STOCK_SELECT } from "@/lib/stock";
 import { UserError } from "@/server/errors";
+import { isPosted } from "@/server/sale-status";
 import { logAudit } from "@/server/services/audit.service";
+import { invoiceNumber } from "@/server/services/invoice-number";
 import { postIfWorth } from "@/server/services/journal.service";
 import { lockRow } from "@/server/services/locks";
 import { postingAccounts } from "@/server/services/posting-accounts";
@@ -20,7 +22,8 @@ import { openStock, saveStock } from "@/server/services/stock.service";
 export type DraftOrderInput = SaleFigures & {
   customerId: string;
   salesmanId?: string | null;
-  reference?: string | null;
+  /** The number of the customer's own order. */
+  customerPo?: string | null;
   createdById: string;
 };
 
@@ -46,7 +49,7 @@ export async function createDraftOrder(input: DraftOrderInput) {
         date: businessToday(),
         customerId: input.customerId,
         salesmanId: input.salesmanId || null,
-        reference: input.reference?.trim() || null,
+        customerPo: input.customerPo?.trim() || null,
         // Salesman orders are always on credit.
         paymentAccountId: account("receivable"),
         totalCOGS: 0, // set at approval
@@ -74,10 +77,16 @@ function assertPending(status: SaleStatus) {
   );
 }
 
+// Orders filed before invoices were numbered have what the salesman typed in
+// `reference`. On an order that isn't approved yet it can only be that.
+const poOf = (order: { customerPo: string | null; reference: string | null }) =>
+  order.customerPo ?? order.reference;
+
 /**
  * Approval is the accounting event: the reservation turns into goods taken at
- * average cost, and revenue and COGS are posted. The invoice carries today's
- * date, the same as its entries, and the toko's terms count from there.
+ * average cost, and revenue and COGS are posted. The invoice gets its number and
+ * carries today's date, the same as its entries, and the toko's terms count from
+ * there.
  */
 export async function approveOrder(saleId: string, approverId: string) {
   return prisma.$transaction(async (tx) => {
@@ -109,9 +118,10 @@ export async function approveOrder(saleId: string, approverId: string) {
 
     const date = businessToday();
     const totalCOGS = sumOf(costs);
+    const reference = await invoiceNumber(tx, { date });
     const entries = await saleEntries(tx, {
       date,
-      reference: sale.reference,
+      reference,
       paymentAccountId: sale.paymentAccountId,
       userId: approverId,
       fromOrder: true,
@@ -126,6 +136,8 @@ export async function approveOrder(saleId: string, approverId: string) {
         status: SaleStatus.APPROVED,
         date,
         dueDate: dueDateFromTerms(date, sale.customer.termDays),
+        reference,
+        customerPo: poOf(sale),
         totalCOGS,
         revenueJournalEntryId: await postIfWorth(entries.revenue, tx),
         cogsJournalEntryId: await postIfWorth(entries.cogs, tx),
@@ -135,7 +147,7 @@ export async function approveOrder(saleId: string, approverId: string) {
     });
     await logAudit(
       "APPROVE_ORDER",
-      { saleId, customer: sale.customer.name, totalAmount: sale.totalAmount, totalCOGS },
+      { saleId, reference, customer: sale.customer.name, totalAmount: sale.totalAmount, totalCOGS },
       approverId,
       tx
     );
@@ -209,7 +221,7 @@ export async function listPendingOrders() {
   return orders.map((o) => ({
     id: o.id,
     createdAt: o.createdAt,
-    reference: o.reference,
+    customerPo: poOf(o),
     customerId: o.customerId,
     customer: o.customer,
     salesman: o.salesman?.name ?? null,
@@ -245,5 +257,10 @@ export async function listMyOrders(userId: string, take = 100) {
   const reasons = await rejectReasons(
     orders.filter((o) => o.status === SaleStatus.REJECTED).map((o) => o.id)
   );
-  return orders.map((o) => ({ ...o, rejectReason: reasons.get(o.id) ?? null }));
+  return orders.map((o) => ({
+    ...o,
+    invoiceNo: isPosted(o.status) ? o.reference : null,
+    customerPo: isPosted(o.status) ? o.customerPo : poOf(o),
+    rejectReason: reasons.get(o.id) ?? null,
+  }));
 }

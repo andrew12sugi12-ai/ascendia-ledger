@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
+import { BankNote } from "@/components/bank/bank-note";
 import { Button } from "@/components/ui/button";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { DateInput } from "@/components/ui/date-input";
@@ -17,6 +18,7 @@ import { fill } from "@/lib/i18n/fill";
 import { businessToday } from "@/lib/report-dates";
 import { PAYMENT_METHODS, paymentSchema, type PaymentInput } from "@/lib/validation/payment";
 import { recordPaymentAction } from "@/server/actions/payments.actions";
+import type { BankPrefill } from "@/server/services/bank.service";
 
 export function PaymentForm({
   customers,
@@ -26,6 +28,7 @@ export function PaymentForm({
   defaultType,
   defaultCustomerId = "",
   defaultSupplierId = "",
+  bankLine,
 }: {
   customers: Option[];
   suppliers: Option[];
@@ -35,6 +38,8 @@ export function PaymentForm({
   defaultType: PaymentInput["type"];
   defaultCustomerId?: string;
   defaultSupplierId?: string;
+  /** The line of the bank statement this payment is recorded from. */
+  bankLine?: BankPrefill;
 }) {
   const { dict } = useI18n();
   const t = dict.payments;
@@ -43,13 +48,13 @@ export function PaymentForm({
   const form = useForm<PaymentInput>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
-      date: businessToday(),
+      date: bankLine?.date ?? businessToday(),
       type: defaultType,
       method: "TRANSFER",
       customerId: defaultCustomerId,
       supplierId: defaultSupplierId,
-      accountId: "",
-      amount: 0,
+      accountId: bankLine?.accountId ?? "",
+      amount: bankLine?.amount ?? 0,
       reference: "",
       memo: "",
     },
@@ -85,13 +90,14 @@ export function PaymentForm({
         }),
       () => {
         toast.success(t.paymentRecorded);
-        go("/payments");
+        go(bankLine?.back ?? "/payments");
       }
     );
 
   return (
     <Form {...form}>
       <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="max-w-xl space-y-4">
+        {bankLine && <BankNote line={bankLine} />}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field control={control} name="type" label={t.paymentType}>
             {(field) => (

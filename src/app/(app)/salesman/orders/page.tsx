@@ -76,6 +76,9 @@ export default async function SalesmanOrdersPage() {
             {orders.map((o) => {
               const date = o.createdAt.toLocaleDateString("id-ID");
               const status = statuses[o.status];
+              const numbers = [o.invoiceNo, o.customerPo && `PO ${o.customerPo}`]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <TableRow key={o.id}>
                   <TableCell className="max-sm:hidden">{date}</TableCell>
@@ -84,9 +87,9 @@ export default async function SalesmanOrdersPage() {
                     <p className="text-xs text-muted-foreground">
                       <span className="sm:hidden">
                         {date}
-                        {o.reference && " · "}
+                        {numbers && " · "}
                       </span>
-                      {o.reference}
+                      {numbers}
                     </p>
                   </TableCell>
                   <TableCell>

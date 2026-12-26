@@ -15,6 +15,7 @@
     "db:studio": "prisma studio",
     "db:reset": "tsx prisma/reset.ts",
     "db:backup": "./scripts/backup-db.sh",
+    "db:restore": "tsx scripts/restore.ts",
     "db:trial-balance": "tsx scripts/trial-balance.ts"
   },
   "prisma": {
@@ -31,6 +32,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "exceljs": "^4.4.0",
+    "jszip": "^3.10.2",
     "lucide-react": "^1.24.0",
     "next": "16.5.3",
     "next-auth": "^5.0.0-beta.32",

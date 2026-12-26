@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { ContactFields, ContactStatusFields } from "@/components/contacts/contact-fields";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
-import { Form } from "@/components/ui/form";
+import { Field, Form } from "@/components/ui/form";
+import { NumberInput } from "@/components/ui/number-input";
 import { useAction } from "@/components/use-action";
 import { supplierSchema, type SupplierInput } from "@/lib/validation/supplier";
 import { createSupplierAction, updateSupplierAction } from "@/server/actions/suppliers.actions";
@@ -47,7 +48,18 @@ export function SupplierForm({
   return (
     <Form {...form}>
       <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="max-w-2xl space-y-4">
-        <ContactFields />
+        <ContactFields>
+          <Field control={form.control} name="leadDays" label={t.leadDays} help={t.leadDaysHelp}>
+            {(field) => (
+              <NumberInput
+                ref={field.ref}
+                placeholder={dict.common.optional}
+                value={field.value}
+                onValueChange={field.onChange}
+              />
+            )}
+          </Field>
+        </ContactFields>
         <ContactStatusFields balanceLabel={t.openingPayable} />
         <div className="flex gap-2">
           <Button type="submit" disabled={busy}>

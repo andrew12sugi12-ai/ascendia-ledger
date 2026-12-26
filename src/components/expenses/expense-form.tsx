@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
+import { BankNote } from "@/components/bank/bank-note";
 import { Button } from "@/components/ui/button";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { DateInput } from "@/components/ui/date-input";
@@ -14,18 +15,26 @@ import { useAction } from "@/components/use-action";
 import { businessToday } from "@/lib/report-dates";
 import { EXPENSE_CATEGORIES, expenseSchema, type ExpenseInput } from "@/lib/validation/expense";
 import { recordExpenseAction } from "@/server/actions/expenses.actions";
+import type { BankPrefill } from "@/server/services/bank.service";
 
-export function ExpenseForm({ accounts }: { accounts: Option[] }) {
+export function ExpenseForm({
+  accounts,
+  bankLine,
+}: {
+  accounts: Option[];
+  /** The line of the bank statement this expense is recorded from. */
+  bankLine?: BankPrefill;
+}) {
   const { dict } = useI18n();
-  const { run, busy } = useAction();
+  const { run, go, busy } = useAction();
   const form = useForm<ExpenseInput>({
     resolver: zodResolver(expenseSchema),
     defaultValues: {
-      date: businessToday(),
-      description: "",
-      amount: 0,
+      date: bankLine?.date ?? businessToday(),
+      description: bankLine?.description.slice(0, 300) ?? "",
+      amount: bankLine?.amount ?? 0,
       category: "OPERATIONAL",
-      paidFromAccountId: "",
+      paidFromAccountId: bankLine?.accountId ?? "",
     },
   });
   const { control } = form;
@@ -35,6 +44,7 @@ export function ExpenseForm({ accounts }: { accounts: Option[] }) {
       () => recordExpenseAction(values),
       () => {
         toast.success(dict.expenses.expenseRecorded);
+        if (bankLine) return go(bankLine.back);
         // The next receipt is often from the same day, category and account.
         form.reset({ ...values, description: "", amount: 0 });
       }
@@ -47,6 +57,11 @@ export function ExpenseForm({ accounts }: { accounts: Option[] }) {
         onSubmit={form.handleSubmit(onSubmit)}
         className="grid items-start gap-4 rounded-md border p-4 sm:grid-cols-2 lg:grid-cols-6"
       >
+        {bankLine && (
+          <div className="sm:col-span-full">
+            <BankNote line={bankLine} />
+          </div>
+        )}
         <Field control={control} name="date" label={dict.common.date}>
           {(field) => (
             <DateInput ref={field.ref} value={field.value} onValueChange={field.onChange} />
