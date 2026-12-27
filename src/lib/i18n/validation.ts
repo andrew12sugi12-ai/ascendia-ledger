@@ -91,6 +91,12 @@ const INDONESIAN: Record<string, string> = {
   "Useful life must be at least one month": "Umur manfaat minimal satu bulan",
   "With quarterly installments the term must be a multiple of 3 months":
     "Untuk angsuran per kuartal, tenor harus kelipatan 3 bulan",
+  "Fill in how many the toko has to buy": "Isi berapa yang harus dibeli toko",
+  "Fill in how many are free": "Isi berapa yang gratis",
+  "The discount must be between 0% and 100%": "Diskon harus antara 0% dan 100%",
+  "The last day can't be before the first day": "Hari terakhir tidak boleh sebelum hari pertama",
+  "Choose at least one product": "Pilih minimal satu produk",
+  "This product is already on the order": "Produk ini sudah ada di daftar",
 };
 
 // Zod's own wording ("Invalid input: expected …", "Too big: expected …") is

@@ -12,6 +12,7 @@ import { formatIDR } from "@/lib/currency";
 import { fill } from "@/lib/i18n/fill";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { getDict } from "@/lib/i18n/server";
+import { PRODUCT_CLASSES } from "@/lib/inventory-scope";
 import { reportRange } from "@/lib/report-dates";
 import { cn } from "@/lib/utils";
 import { getAnalytics } from "@/server/services/analytics.service";
@@ -42,23 +43,27 @@ export default async function AnalyticsPage({
       </div>
 
       <SalesFigures data={data} dict={dict} />
-      <MovementSection
-        title={t.productMovementSparepart}
-        help={t.productMovementHelp}
-        rows={data.sparepartMovement}
-        t={t}
-      />
-      <MovementSection
-        title={t.productMovementBicycle}
-        help={t.productMovementBicycleHelp}
-        rows={data.bicycleMovement}
-        t={t}
-      />
+      <section className="space-y-5">
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold tracking-tight">{t.productMovement}</h2>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            {t.productMovementHelp} {t.productMovementBicycleHelp}
+          </p>
+        </div>
+        {PRODUCT_CLASSES.map((type) => (
+          <MovementTable
+            key={type}
+            title={t.classes[type]}
+            rows={data.movement.filter((p) => p.type === type)}
+            t={t}
+          />
+        ))}
+      </section>
     </div>
   );
 }
 
-type Movement = Awaited<ReturnType<typeof getAnalytics>>["sparepartMovement"];
+type Movement = Awaited<ReturnType<typeof getAnalytics>>["movement"];
 
 const TONE = {
   FAST: "text-success",
@@ -68,26 +73,23 @@ const TONE = {
 };
 
 /** How fast each product leaves the shelf. */
-function MovementSection({
+function MovementTable({
   title,
-  help,
   rows,
   t,
 }: {
   title: string;
-  help: string;
   rows: Movement;
   t: Dict["analytics"];
 }) {
   const label = { FAST: t.fast, NORMAL: t.normal, SLOW: t.slow, DEAD: t.dead };
   return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p className="text-sm text-muted-foreground">{help}</p>
-      <Table>
+    <div className="space-y-2">
+      <h3 className="font-medium">{title}</h3>
+      <Table className="sm:table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead>{t.product}</TableHead>
+            <TableHead className="sm:w-[45%]">{t.product}</TableHead>
             <TableHead className="hidden text-right md:table-cell">{t.revenue}</TableHead>
             <TableHead className="hidden text-right sm:table-cell">{t.daysOfStock}</TableHead>
             <TableHead className="text-right">{t.movement}</TableHead>
@@ -135,6 +137,6 @@ function MovementSection({
           )}
         </TableBody>
       </Table>
-    </section>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma";
-import { POSTED } from "@/server/sale-status";
+import { POSTED, RETURN_POSTED } from "@/server/sale-status";
 
 // Sales as the books count them: a sale on its own date, and goods that came back
 // as a negative row on the date they came back. Every page that adds up sales
@@ -51,6 +51,10 @@ function creditedSalesman(
   return sale.salesmanId ?? sale.customer.salesmanId ?? salesmanByUser.get(sale.createdById) ?? null;
 }
 
+/** Of a returned line, the part that went back into stock. All of a sold one. */
+const goodShare = (l: { quantity: Prisma.Decimal; damagedQty?: Prisma.Decimal }) =>
+  l.damagedQty?.greaterThan(0) ? 1 - Number(l.damagedQty.div(l.quantity)) : 1;
+
 export async function listNetSales(
   period: { start?: Date; end?: Date } = {},
   sale: Prisma.SaleWhereInput = {}
@@ -68,13 +72,13 @@ export async function listNetSales(
       },
     }),
     prisma.salesReturn.findMany({
-      where: { date, sale },
+      where: { ...RETURN_POSTED, date, sale },
       select: {
         date: true,
         totalAmount: true,
         totalCOGS: true,
         restock: true,
-        lines: LINE_FIELDS,
+        lines: { select: { ...LINE_FIELDS.select, damagedQty: true } },
         sale: { select: CREDIT_FIELDS },
       },
     }),
@@ -88,7 +92,9 @@ export async function listNetSales(
   const row = (
     kind: NetSale["kind"],
     of: (typeof sales)[number] | (typeof returns)[number]["sale"],
-    amounts: Pick<(typeof sales)[number], "date" | "totalAmount" | "totalCOGS" | "lines">,
+    amounts: Pick<(typeof sales)[number], "date" | "totalAmount" | "totalCOGS"> & {
+      lines: ((typeof sales)[number]["lines"][number] & { damagedQty?: Prisma.Decimal })[];
+    },
     costCounts: boolean
   ): NetSale => {
     const sign = kind === "sale" ? 1 : -1;
@@ -107,7 +113,7 @@ export async function listNetSales(
         quantity: sign * Number(l.quantity),
         // Each line carries its share of the discount on the whole nota.
         revenue: gross > 0 ? (sign * Number(l.lineTotal) * net) / gross : 0,
-        cost: costCounts ? sign * Number(l.lineCOGS) : 0,
+        cost: costCounts ? sign * Number(l.lineCOGS) * goodShare(l) : 0,
       })),
     };
   };

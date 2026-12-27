@@ -56,6 +56,18 @@ export default async function PurchaseDetailPage({ params }: { params: Promise<{
         rows={[
           [dict.common.date, day(purchase.date)],
           [dict.common.reference, purchase.reference],
+          [
+            dict.po.number,
+            purchase.purchaseOrder && (
+              <Link
+                key="order"
+                href={`/purchases/orders/${purchase.purchaseOrder.id}`}
+                className="underline underline-offset-2"
+              >
+                {purchase.purchaseOrder.number}
+              </Link>
+            ),
+          ],
           [t.paidVia, `${purchase.paymentAccount.code} — ${purchase.paymentAccount.name}`],
           [dict.contacts.dueDate, purchase.dueDate && day(purchase.dueDate)],
           [

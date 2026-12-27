@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { OpenStatus } from "@/components/open-status";
+import { WaitingGoods } from "@/components/purchases/waiting-goods";
 import { LinkButton } from "@/components/ui/link-button";
 import { ListFilters } from "@/components/ui/list-filters";
 import { Pager } from "@/components/ui/pager";
@@ -15,6 +16,7 @@ import { formatIDR } from "@/lib/currency";
 import { fill } from "@/lib/i18n/fill";
 import { getDict } from "@/lib/i18n/server";
 import { readListFilter, type SearchParams } from "@/lib/list-params";
+import { listWaitingOrders } from "@/server/services/purchase-orders.service";
 import { listPurchases } from "@/server/services/purchases.service";
 
 const STATUSES = ["unpaid", "overdue"] as const;
@@ -26,7 +28,11 @@ export default async function PurchasesPage({
 }) {
   const [dict, params] = await Promise.all([getDict(), searchParams]);
   const filter = readListFilter(params);
-  const { rows, total, amount } = await listPurchases(filter);
+  const [{ rows, total, amount }, waiting] = await Promise.all([
+    listPurchases(filter),
+    // They have no bill yet, so they don't belong to "unpaid" or "overdue".
+    filter.status || filter.page > 1 ? [] : listWaitingOrders(filter),
+  ]);
   const filtered = !!(filter.q || filter.status || filter.from || filter.to);
 
   return (
@@ -39,7 +45,9 @@ export default async function PurchasesPage({
         placeholder={dict.purchases.searchHint}
         statuses={STATUSES.map((id) => ({ id, label: dict.list[id] }))}
       />
+      <WaitingGoods orders={waiting} dict={dict} />
 
+      {waiting.length > 0 && <h2 className="font-medium">{dict.po.purchases}</h2>}
       <Table>
         <TableHeader>
           <TableRow>
@@ -66,9 +74,23 @@ export default async function PurchasesPage({
                     {date}
                     {purchase.reference && ` · ${purchase.reference}`}
                   </p>
+                  {purchase.orderNumber && (
+                    <p className="text-xs text-muted-foreground">{purchase.orderNumber}</p>
+                  )}
                 </TableCell>
                 <TableCell className="hidden whitespace-normal md:table-cell">
-                  {purchase.reference || "—"}
+                  {purchase.reference ||
+                    (purchase.orderNumber ? (
+                      // The warehouse recorded it. Only the supplier's invoice is missing.
+                      <Link
+                        href={`/purchases/${purchase.id}/edit`}
+                        className="underline underline-offset-2"
+                      >
+                        {dict.po.addInvoice}
+                      </Link>
+                    ) : (
+                      "—"
+                    ))}
                 </TableCell>
                 <TableCell className="hidden lg:table-cell">
                   {purchase.dueDate?.toLocaleDateString("id-ID") ?? "—"}

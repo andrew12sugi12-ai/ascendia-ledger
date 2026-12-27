@@ -16,7 +16,9 @@ type LockableTable =
   | "AssemblyOrder"
   | "Customer"
   | "Supplier"
-  | "Product";
+  | "Product"
+  | "PurchaseOrder"
+  | "RecurringExpense";
 
 /**
  * Claim a record until the transaction ends. Call it first in anything that
@@ -41,7 +43,7 @@ export async function lockName(tx: Tx, name: string) {
 /** The next number of a series such as SJ-0001, counting past 9999. */
 export async function nextNumber(
   tx: Tx,
-  table: "DeliveryNote" | "AssemblyOrder",
+  table: "DeliveryNote" | "AssemblyOrder" | "PurchaseOrder",
   prefix: string
 ): Promise<string> {
   await lockName(tx, `number:${prefix}`);

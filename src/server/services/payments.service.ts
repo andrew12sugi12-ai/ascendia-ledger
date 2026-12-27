@@ -15,6 +15,7 @@ import { createJournalEntry, type JournalLineData } from "@/server/services/jour
 import { lockRow } from "@/server/services/locks";
 import { assertPeriodOpen } from "@/server/services/period.service";
 import { postingAccounts } from "@/server/services/posting-accounts";
+import { checkOrderFor } from "@/server/services/purchase-orders.service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,6 +26,10 @@ function isGiro(method: PaymentMethod) {
 export async function recordPayment(input: PaymentInput & { createdById: string }) {
   return prisma.$transaction(async (tx) => {
     const isReceipt = input.type === "CUSTOMER_RECEIPT";
+    const purchaseOrderId = isReceipt ? null : input.purchaseOrderId || null;
+    if (purchaseOrderId) {
+      await checkOrderFor(tx, purchaseOrderId, { supplierId: input.supplierId! });
+    }
     const account = await postingAccounts(tx);
     const controlId = account(isReceipt ? "receivable" : "payable");
 
@@ -104,6 +109,7 @@ export async function recordPayment(input: PaymentInput & { createdById: string 
         method,
         customerId: isReceipt ? input.customerId : null,
         supplierId: isReceipt ? null : input.supplierId,
+        purchaseOrderId,
         accountId: input.accountId,
         amount: settleAmount,
         cashAmount: hasFx ? cashAmount : null,

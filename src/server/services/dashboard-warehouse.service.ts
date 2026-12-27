@@ -1,9 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { DeliveryNoteStatus, SaleStatus } from "@/generated/prisma";
 import { addDays, dayDiff, startOfDay } from "@/lib/dashboard-math";
+import { deliveryProgress } from "@/lib/delivery";
 import { bikesFromPart } from "@/lib/stock";
 import { POSTED } from "@/server/sale-status";
 import { getStockMovement, runningOut } from "@/server/services/dashboard.service";
+import { listExpectedOrders } from "@/server/services/purchase-orders.service";
 
 const units = (lines: { quantity: unknown }[]) => lines.reduce((s, l) => s + Number(l.quantity), 0);
 
@@ -12,7 +14,7 @@ export async function getWarehouseDashboard(now = new Date()) {
   const weeks = 6;
   const weekStart = startOfDay(addDays(now, -(weeks * 7 - 1)));
 
-  const [toSend, toReceive, returns, recent, bikes, movement] = await Promise.all([
+  const [toSend, coming, toReceive, returns, recent, bikes, movement] = await Promise.all([
     prisma.sale.findMany({
       where: { status: SaleStatus.APPROVED },
       select: {
@@ -22,6 +24,7 @@ export async function getWarehouseDashboard(now = new Date()) {
         customer: { select: { name: true, city: true } },
         lines: {
           select: {
+            productId: true,
             quantity: true,
             product: {
               select: { id: true, sku: true, name: true, assembled: true, _count: { select: { components: true } } },
@@ -30,11 +33,16 @@ export async function getWarehouseDashboard(now = new Date()) {
         },
         deliveryNotes: {
           where: { status: { not: DeliveryNoteStatus.CANCELLED } },
-          select: { number: true },
-          take: 1,
+          orderBy: { createdAt: "asc" },
+          select: {
+            number: true,
+            status: true,
+            lines: { select: { productId: true, quantity: true } },
+          },
         },
       },
     }),
+    listExpectedOrders(),
     prisma.purchase.findMany({
       where: { receivedAt: null },
       select: { id: true, date: true, supplier: { select: { name: true } }, lines: { select: { quantity: true } } },
@@ -71,20 +79,28 @@ export async function getWarehouseDashboard(now = new Date()) {
 
   const oldestFirst = <T extends { waiting: number }>(rows: T[]) => rows.sort((a, b) => b.waiting - a.waiting);
 
+  // Of an order that goes out in parts, only what hasn't arrived yet counts.
+  const sending = toSend.map((sale) => {
+    const products = new Map(sale.lines.map((l) => [l.productId, l.product]));
+    const goods = deliveryProgress(sale.lines, sale.deliveryNotes).flatMap((g) => {
+      const quantity = g.quantity - g.delivered;
+      return quantity > 0 ? [{ quantity, left: g.left, product: products.get(g.productId)! }] : [];
+    });
+    return { ...sale, goods };
+  });
+
   const pick = new Map<
     string,
     { id: string; sku: string; name: string; units: number; orders: number; parts: number }
   >();
-  for (const s of toSend) {
-    const seen = new Set<string>();
-    for (const l of s.lines) {
+  for (const s of sending) {
+    for (const l of s.goods) {
       const { id, sku, name, assembled, _count } = l.product;
       // A flat-packed bike has no stock of its own: it is picked part by part.
       const parts = assembled ? 0 : _count.components;
       const row = pick.get(id) ?? { id, sku, name, parts, units: 0, orders: 0 };
       row.units += Number(l.quantity);
-      if (!seen.has(id)) row.orders += 1;
-      seen.add(id);
+      row.orders += 1;
       pick.set(id, row);
     }
   }
@@ -105,15 +121,29 @@ export async function getWarehouseDashboard(now = new Date()) {
 
   return {
     toSend: oldestFirst(
-      toSend.map((s) => ({
+      sending.map((s) => ({
         id: s.id,
         name: s.customer.name,
         place: s.customer.city,
-        units: units(s.lines),
+        units: units(s.goods),
+        partly: s.deliveryNotes.some((n) => n.status === DeliveryNoteStatus.DELIVERED),
         waiting: Math.max(0, dayDiff(s.approvedAt ?? s.date, now)),
-        note: s.deliveryNotes[0]?.number ?? null,
+        /** The surat jalan everything that is left goes out with, if it was made. */
+        note: s.goods.some((g) => g.left > 0)
+          ? null
+          : (s.deliveryNotes.findLast((n) => n.status === DeliveryNoteStatus.DRAFT)?.number ?? null),
       }))
     ),
+    /** Bought, but not here yet. The first one expected comes first. */
+    coming: coming.map(({ id, number, supplier, expectedDate, atPort, late, ordered, arrived }) => ({
+      id,
+      number,
+      name: supplier,
+      expectedDate,
+      atPort,
+      late,
+      units: ordered - arrived,
+    })),
     toReceive: oldestFirst(
       toReceive.map((p) => ({
         id: p.id,

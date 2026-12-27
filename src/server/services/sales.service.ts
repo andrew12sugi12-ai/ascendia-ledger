@@ -29,7 +29,11 @@ export type SaleFigures = {
   // Whole-nota discount (potongan): a % of the subtotal OR a fixed Rupiah amount.
   discountRatePct?: number | null;
   discountAmount?: number | null;
-  lines: { productId: string; quantity: number; unitPrice: number }[];
+  lines: {
+    productId: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
 };
 
 export type RecordSaleInput = SaleFigures & {
@@ -555,11 +559,20 @@ export async function getSale(id: string) {
       paymentAccount: true,
       revenueJournalEntry: { include: { lines: { include: { account: true } } } },
       cogsJournalEntry: { include: { lines: { include: { account: true } } } },
-      lines: { orderBy: { id: "asc" }, include: { product: true } },
+      lines: {
+        orderBy: { id: "asc" },
+        include: { product: true },
+      },
       salesReturns: { orderBy: { date: "asc" } },
       deliveryNotes: {
         where: { status: { not: DeliveryNoteStatus.CANCELLED } },
         orderBy: { createdAt: "asc" },
+        include: {
+          lines: {
+            orderBy: { id: "asc" },
+            include: { product: { select: { sku: true, name: true } } },
+          },
+        },
       },
     },
   });

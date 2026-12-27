@@ -8,6 +8,7 @@ import { fill } from "@/lib/i18n/fill";
 import { formatIDRShort } from "@/lib/currency";
 import { pctChange, targetPace } from "@/lib/dashboard-math";
 import { getSalesmanDashboard } from "@/server/services/dashboard-sales.service";
+import { ArrivedPanel } from "@/components/dashboard/arrived-panel";
 import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
   BarList,
@@ -118,41 +119,49 @@ export default async function SalesmanDashboardPage() {
         </Panel>
       </div>
 
-      <Panel title={t.ordersTitle} hint={t.ordersHint} action={{ href: "/salesman/orders", label: t.allOrders }}>
-        <ol className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-          {stages.map((s, i) => (
-            <li key={s.label} className="flex min-w-0 flex-1 flex-col items-center gap-2 sm:flex-row">
-              <div className="w-full min-w-0 flex-1 rounded-lg bg-muted/60 p-3">
-                <p className="text-sm text-muted-foreground">{s.label}</p>
-                <p className="mt-1 text-xl font-semibold">{fill(t.orders, { n: s.count })}</p>
-                <p className="text-sm text-muted-foreground">{rp(s.amount)}</p>
-              </div>
-              {i < stages.length - 1 && (
-                <ArrowRight className="size-4 shrink-0 rotate-90 text-muted-foreground sm:rotate-0" />
-              )}
-            </li>
-          ))}
-        </ol>
-        {d.recentOrders.length > 0 ? (
-          <div>
-            <p className="text-sm font-medium">{t.recent}</p>
-            <RowList
-              rows={d.recentOrders.map((o) => ({
-                key: o.id,
-                title: o.customer,
-                sub: [o.createdAt.toLocaleDateString(dateLocale, { day: "numeric", month: "short" }), o.reason]
-                  .filter(Boolean)
-                  .join(" · "),
-                value: rp(o.amount),
-                valueSub: statusText[o.status].label,
-                valueTone: statusText[o.status].tone,
-              }))}
-            />
-          </div>
-        ) : (
-          <Empty>{t.noOrders}</Empty>
-        )}
-      </Panel>
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel title={t.ordersTitle} hint={t.ordersHint} action={{ href: "/salesman/orders", label: t.allOrders }} className="xl:col-span-2">
+          <ol className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            {stages.map((s, i) => (
+              <li key={s.label} className="flex min-w-0 flex-1 flex-col items-center gap-2 sm:flex-row">
+                <div className="w-full min-w-0 flex-1 rounded-lg bg-muted/60 p-3">
+                  <p className="text-sm text-muted-foreground">{s.label}</p>
+                  <p className="mt-1 text-xl font-semibold">{fill(t.orders, { n: s.count })}</p>
+                  <p className="text-sm text-muted-foreground">{rp(s.amount)}</p>
+                </div>
+                {i < stages.length - 1 && (
+                  <ArrowRight className="size-4 shrink-0 rotate-90 text-muted-foreground sm:rotate-0" />
+                )}
+              </li>
+            ))}
+          </ol>
+          {d.recentOrders.length > 0 ? (
+            <div>
+              <p className="text-sm font-medium">{t.recent}</p>
+              <RowList
+                rows={d.recentOrders.map((o) => ({
+                  key: o.id,
+                  title: o.customer,
+                  sub: [o.createdAt.toLocaleDateString(dateLocale, { day: "numeric", month: "short" }), o.reason]
+                    .filter(Boolean)
+                    .join(" · "),
+                  value: rp(o.amount),
+                  valueSub: statusText[o.status].label,
+                  valueTone: statusText[o.status].tone,
+                }))}
+              />
+            </div>
+          ) : (
+            <Empty>{t.noOrders}</Empty>
+          )}
+        </Panel>
+        <ArrivedPanel
+          dict={dict}
+          locale={locale}
+          action={{ href: "/salesman/stock", label: t.stockLink }}
+          showNames={false}
+        />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
         <Panel title={t.collectTitle} hint={t.collectHint} action={{ href: "/salesman/customers", label: t.myToko }}>

@@ -15,9 +15,10 @@ import {
   getSalesDrivers,
   getStockMovement,
   overdueByCustomer,
+  runningOut,
   stockValueByMovement,
 } from "@/server/services/dashboard.service";
-import { getReorderList } from "@/server/services/reorder.service";
+import { ArrivedPanel } from "@/components/dashboard/arrived-panel";
 import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
   BarList,
@@ -109,7 +110,7 @@ export async function OwnerDashboard({ dict, locale }: { dict: Dict; locale: Loc
   const pace = (now.getDate() / new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()) * 100;
 
   const stockValue = stockValueByMovement(stock);
-  const { rows: lowStock } = await getReorderList(stock);
+  const lowStock = runningOut(stock, 14, { minimum: true });
 
   // ── What needs a decision, most serious first
   const attention: StatusItem[] = [];
@@ -158,7 +159,7 @@ export async function OwnerDashboard({ dict, locale }: { dict: Dict; locale: Loc
       status: "warn",
       text: fill(t.runningOut, { n: lowStock.length }),
       detail: lowStock.slice(0, 3).map((i) => i.name).join(", "),
-      href: "/products/reorder",
+      href: "/products",
     });
 
   // ── Headline comparisons
@@ -176,9 +177,16 @@ export async function OwnerDashboard({ dict, locale }: { dict: Dict; locale: Loc
     <div className="space-y-6">
       <DashboardHeader title={t.title} subtitle={fill(t.subtitle, { range })} />
 
-      <Panel title={t.attention}>
-        {attention.length > 0 ? <StatusList items={attention} /> : <Empty done>{t.allGood}</Empty>}
-      </Panel>
+      <div className="grid gap-6 xl:grid-cols-3">
+        <Panel title={t.attention} className="xl:col-span-2">
+          {attention.length > 0 ? <StatusList items={attention} /> : <Empty done>{t.allGood}</Empty>}
+        </Panel>
+        <ArrivedPanel
+          dict={dict}
+          locale={locale}
+          action={{ href: "/purchases", label: dict.arrivedPanel.all }}
+        />
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi

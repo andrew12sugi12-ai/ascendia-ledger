@@ -9,19 +9,32 @@ import {
   loadSupplierAccounts,
 } from "@/server/services/balances.service";
 import { listActiveCustomers } from "@/server/services/customers.service";
+import { listExpectedOrders } from "@/server/services/purchase-orders.service";
 import { listActiveSuppliers } from "@/server/services/suppliers.service";
 
 export default async function NewPaymentPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; customerId?: string; supplierId?: string; bankLine?: string }>;
+  searchParams: Promise<{
+    type?: string;
+    customerId?: string;
+    supplierId?: string;
+    po?: string;
+    bankLine?: string;
+  }>;
 }) {
   const [dict, params] = await Promise.all([getDict(), searchParams]);
-  const bankLine = await getBankPrefill(params.bankLine);
+  const [bankLine, orders] = await Promise.all([
+    getBankPrefill(params.bankLine),
+    listExpectedOrders(),
+  ]);
+  // Opened from an order, to pay a deposit for it.
+  const order = orders.find((o) => o.id === params.po);
+  const supplierId = order?.supplierId ?? params.supplierId;
   // Someone no longer active may still have a bill to settle.
   const [customers, suppliers, accounts, customerAccounts, supplierAccounts] = await Promise.all([
     listActiveCustomers(params.customerId),
-    listActiveSuppliers(params.supplierId),
+    listActiveSuppliers(supplierId),
     listCashBankAccounts(),
     loadCustomerAccounts(),
     loadSupplierAccounts(),
@@ -42,12 +55,14 @@ export default async function NewPaymentPage({
           [...customerAccounts, ...supplierAccounts].map((a) => [a.id, balanceOf(a)])
         )}
         defaultType={
-          params.type === "SUPPLIER_PAYMENT" || params.supplierId
+          params.type === "SUPPLIER_PAYMENT" || supplierId
             ? "SUPPLIER_PAYMENT"
             : "CUSTOMER_RECEIPT"
         }
         defaultCustomerId={params.customerId ?? named(customers)}
-        defaultSupplierId={params.supplierId ?? named(suppliers)}
+        defaultSupplierId={supplierId ?? named(suppliers)}
+        orders={orders.map(({ id, number, supplierId }) => ({ id, number, supplierId }))}
+        defaultOrderId={order?.id}
         bankLine={bankLine}
       />
     </div>

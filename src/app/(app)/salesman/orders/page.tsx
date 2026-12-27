@@ -80,7 +80,7 @@ export default async function SalesmanOrdersPage() {
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <TableRow key={o.id}>
+                <TableRow key={o.id} id={o.id} className="scroll-mt-20 target:bg-primary/10">
                   <TableCell className="max-sm:hidden">{date}</TableCell>
                   <TableCell className="whitespace-normal">
                     <p className="font-medium">{o.customer.name}</p>

@@ -7,6 +7,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { LanguageToggle } from "@/components/layout/language-toggle";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { activeLink, useNavSections } from "@/components/layout/nav-config";
+import { GlobalSearch } from "@/components/layout/search";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button } from "@/components/ui/button";
 import type { Role } from "@/generated/prisma";
@@ -33,6 +34,7 @@ export function Header({ name, role }: { name: string; role: Role | undefined })
         </p>
       </div>
       <div className="flex items-center gap-1.5 sm:gap-3">
+        <GlobalSearch role={role} />
         <LanguageToggle />
         <ThemeToggle />
         <div className="hidden h-5 w-px bg-border sm:block" />

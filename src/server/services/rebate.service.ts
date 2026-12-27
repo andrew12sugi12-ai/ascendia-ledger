@@ -7,7 +7,7 @@ import {
 } from "@/generated/prisma";
 import { businessToday } from "@/lib/report-dates";
 import { UserError } from "@/server/errors";
-import { POSTED } from "@/server/sale-status";
+import { POSTED, RETURN_POSTED } from "@/server/sale-status";
 import { logAudit } from "@/server/services/audit.service";
 import { createJournalEntry } from "@/server/services/journal.service";
 import { lockRow } from "@/server/services/locks";
@@ -41,7 +41,7 @@ export async function getRebateBasis(customerId: string, year: number, quarter: 
       // Goods that came back from those sales earn no rebate.
       prisma.salesReturn.aggregate({
         where: {
-          settledToAR: true,
+          ...RETURN_POSTED, settledToAR: true,
           sale: { customerId, status: { in: POSTED }, date: { gte: start, lt: end } },
         },
         _sum: { totalAmount: true },
@@ -56,7 +56,7 @@ export async function getRebateBasis(customerId: string, year: number, quarter: 
         _sum: { amount: true },
       }),
       prisma.salesReturn.aggregate({
-        where: { customerId, settledToAR: true },
+        where: { customerId, ...RETURN_POSTED, settledToAR: true },
         _sum: { totalAmount: true, ppnAmount: true },
       }),
       prisma.customerRebate.aggregate({

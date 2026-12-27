@@ -10,6 +10,7 @@ import { KartuLedger } from "@/components/contacts/kartu-ledger";
 import { Badge } from "@/components/ui/badge";
 import { LinkButton } from "@/components/ui/link-button";
 import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
 import { getDict } from "@/lib/i18n/server";
 import { deleteSupplierAction } from "@/server/actions/suppliers.actions";
 import { getSupplierDetail, getSupplierLedger } from "@/server/services/balances.service";
@@ -66,6 +67,11 @@ export default async function SupplierDetailPage({
         <p className="text-3xl font-semibold tracking-tight tabular-nums">
           {formatIDR(Math.abs(payable))}
         </p>
+        {supplier.held > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {fill(dict.po.heldForSupplier, { amount: formatIDR(supplier.held) })}
+          </p>
+        )}
       </div>
 
       <KartuLedger

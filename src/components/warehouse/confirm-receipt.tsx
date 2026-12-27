@@ -16,7 +16,11 @@ import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { useAction } from "@/components/use-action";
 import { cn } from "@/lib/utils";
-import { markReceivedAction, markReturnReceivedAction } from "@/server/actions/warehouse.actions";
+import {
+  markReceivedAction,
+  markReturnReceivedAction,
+  receiveOrderAction,
+} from "@/server/actions/warehouse.actions";
 
 export type CheckInLine = { id: string; sku: string; name: string; qty: number };
 
@@ -27,7 +31,8 @@ export function ConfirmReceipt({
   lines,
 }: {
   id: string;
-  kind: "purchase" | "return";
+  /** For an order, a line is a product, and `qty` is what is still to come. */
+  kind: "purchase" | "return" | "order";
   lines: CheckInLine[];
 }) {
   const { dict } = useI18n();
@@ -40,26 +45,44 @@ export function ConfirmReceipt({
   );
   const [note, setNote] = useState("");
 
-  const title = kind === "return" ? t.confirmReturn : t.confirmReceipt;
+  const isOrder = kind === "order";
+  const title = isOrder ? t.toWarehouse : kind === "return" ? t.confirmReturn : t.confirmReceipt;
+  const help = isOrder
+    ? t.toWarehouseHelp
+    : kind === "return"
+      ? t.returnsReceivingHelp
+      : t.checkArrival;
   const differs = lines.some((l) => counts[l.id] !== l.qty);
-  const complete = lines.every((l) => counts[l.id] !== undefined);
+  // Part of an order can come later, so fewer is nothing to report. More is.
+  const report = isOrder ? lines.some((l) => (counts[l.id] ?? 0) > l.qty) : differs;
+  const complete =
+    lines.every((l) => counts[l.id] !== undefined) &&
+    (!isOrder || lines.some((l) => counts[l.id]));
 
   const onConfirm = () =>
     run(
       () => {
+        if (isOrder) {
+          const goods = lines.map((l) => ({
+            productId: l.id,
+            left: l.qty,
+            quantity: counts[l.id] ?? 0,
+          }));
+          return receiveOrderAction(id, goods, note);
+        }
         const save = kind === "return" ? markReturnReceivedAction : markReceivedAction;
         const counted = lines.map((l) => ({ lineId: l.id, receivedQty: counts[l.id] ?? 0 }));
         return save(id, counted, note);
       },
       () => {
-        toast.success(t.markedReceived);
+        toast.success(isOrder ? t.toWarehouseDone : t.markedReceived);
         setOpen(false);
       }
     );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>
+      <DialogTrigger render={<Button variant={isOrder ? "default" : "outline"} size="sm" />}>
         <PackageCheck />
         {title}
       </DialogTrigger>
@@ -68,7 +91,7 @@ export function ConfirmReceipt({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          {kind === "return" ? t.returnsReceivingHelp : t.checkArrival}
+          {help}
         </p>
 
         <div className="max-h-[50vh] overflow-y-auto">
@@ -76,7 +99,7 @@ export function ConfirmReceipt({
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="border-b [&_th]:py-1.5 [&_th]:font-medium">
                 <th>{t.item}</th>
-                <th className="w-16 text-right">{kind === "return" ? t.qty : t.ordered}</th>
+                <th className="w-16 text-right">{isOrder ? t.toCome : kind === "return" ? t.qty : t.ordered}</th>
                 <th className="w-28 text-right">{t.counted}</th>
               </tr>
             </thead>
@@ -93,7 +116,10 @@ export function ConfirmReceipt({
                       aria-label={`${t.counted}: ${l.name}`}
                       value={counts[l.id]}
                       onValueChange={(n) => setCounts((c) => ({ ...c, [l.id]: n }))}
-                      className={cn(counts[l.id] !== l.qty && "border-destructive text-destructive")}
+                      className={cn(
+                        (isOrder ? (counts[l.id] ?? 0) > l.qty : counts[l.id] !== l.qty) &&
+                          "border-destructive text-destructive"
+                      )}
                     />
                   </td>
                 </tr>
@@ -102,15 +128,18 @@ export function ConfirmReceipt({
           </table>
         </div>
 
-        {differs && (
+        {isOrder && differs && !report && (
+          <p className="rounded-md bg-muted p-2 text-sm">{t.restLater}</p>
+        )}
+        {report && (
           <p className="flex items-start gap-2 rounded-md bg-destructive/5 p-2 text-sm text-destructive">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            {t.discrepancyWarn}
+            {isOrder ? t.moreThanOrdered : t.discrepancyWarn}
           </p>
         )}
         <Input
           aria-label={t.receiptNote}
-          placeholder={differs ? t.reportNotePlaceholder : t.receiptNote}
+          placeholder={report ? t.reportNotePlaceholder : t.receiptNote}
           autoComplete="off"
           value={note}
           onChange={(e) => setNote(e.target.value)}

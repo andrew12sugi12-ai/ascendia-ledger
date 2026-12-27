@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getDict } from "@/lib/i18n/server";
+import { InstallApp } from "@/components/security/install-app";
 import { TwoFactorPanel } from "@/components/security/two-factor-panel";
 
 export default async function SecurityPage() {
@@ -20,6 +21,7 @@ export default async function SecurityPage() {
         <p className="text-sm text-muted-foreground">{dict.security.subtitle}</p>
       </div>
       <TwoFactorPanel enabled={user?.twoFactorEnabled ?? false} />
+      <InstallApp dict={dict} />
     </div>
   );
 }

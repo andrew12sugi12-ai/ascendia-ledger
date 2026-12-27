@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
-import { isPosted } from "@/server/sale-status";
+import { isPosted, RETURN_POSTED } from "@/server/sale-status";
 import { balanceOf, loadCustomerAccounts, loadSupplierAccounts } from "@/server/services/balances.service";
 
 type Value = string | number | Date | null | undefined;
@@ -68,6 +68,7 @@ export async function buildDataWorkbook(): Promise<Buffer> {
         include: { customer: true, supplier: true, account: true },
       }),
       prisma.salesReturn.findMany({
+        where: RETURN_POSTED,
         orderBy: { date: "asc" },
         include: { customer: true, sale: true },
       }),
@@ -82,7 +83,11 @@ export async function buildDataWorkbook(): Promise<Buffer> {
       balances.set(l.accountId, (balances.get(l.accountId) ?? 0) + change);
     }
   }
-  const debt = new Map([...owed, ...owing].map((a) => [a.id, balanceOf(a)]));
+  const debt = new Map([
+    ...owed.map((c) => [c.id, balanceOf(c)] as const),
+    // Below zero when more was paid ahead than is owed.
+    ...owing.map((s) => [s.id, balanceOf(s) - s.held] as const),
+  ]);
   const invoice = (s: { id: string; reference: string | null }) =>
     s.reference || s.id.slice(0, 8).toUpperCase();
 

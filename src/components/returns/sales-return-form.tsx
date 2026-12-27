@@ -4,14 +4,12 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
-import { DateInput } from "@/components/ui/date-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
 import { useAction } from "@/components/use-action";
 import { formatIDR } from "@/lib/currency";
 import { fill } from "@/lib/i18n/fill";
-import { businessToday } from "@/lib/report-dates";
 import { returnAmounts } from "@/lib/sale-return";
 import { recordSalesReturnAction } from "@/server/actions/sales-return.actions";
 
@@ -45,8 +43,6 @@ export function SalesReturnForm({
   const [quantity, setQuantity] = useState<Record<string, number | undefined>>({});
   const [reason, setReason] = useState("");
   const [number, setNumber] = useState("");
-  const [restock, setRestock] = useState(true);
-  const [date, setDate] = useState<Date | undefined>(businessToday);
 
   const gross = lines.reduce((sum, l) => sum + (quantity[l.saleLineId] ?? 0) * l.unitPrice, 0);
   const { net, ppn } = returnAmounts(basis.sale, basis.prior, gross);
@@ -57,9 +53,8 @@ export function SalesReturnForm({
       return units > 0 ? [{ saleLineId: l.saleLineId, quantity: units }] : [];
     });
     if (returned.length === 0) return toast.error(t.nothingToReturn);
-    if (!date) return toast.error(t.pickDate);
     run(
-      () => recordSalesReturnAction({ saleId, date, reason, number, restock, lines: returned }),
+      () => recordSalesReturnAction({ saleId, reason, number, lines: returned }),
       ({ id }) => {
         toast.success(t.recorded);
         go(`/returns/${id}`);
@@ -80,10 +75,6 @@ export function SalesReturnForm({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="return-date">{dict.common.date}</Label>
-          <DateInput id="return-date" value={date} onValueChange={setDate} />
-        </div>
-        <div className="space-y-2 sm:col-span-2">
           <Label htmlFor="return-reason">{t.reason}</Label>
           <Input
             id="return-reason"
@@ -91,18 +82,6 @@ export function SalesReturnForm({
             onChange={(e) => setReason(e.target.value)}
             placeholder={t.reasonPlaceholder}
           />
-        </div>
-        <div className="space-y-1 sm:col-span-2">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              className="size-4 accent-primary"
-              checked={restock}
-              onChange={(e) => setRestock(e.target.checked)}
-            />
-            {t.restock}
-          </label>
-          <p className="text-xs text-muted-foreground">{t.restockHelp}</p>
         </div>
       </div>
 

@@ -12,6 +12,7 @@ import { getIncomeStatement } from "@/server/services/reports.service";
 import {
   balanceOf,
   loadCustomerAccounts,
+  ledgerDebt,
   loadSupplierAccounts,
   openItems,
 } from "@/server/services/balances.service";
@@ -166,7 +167,7 @@ export async function getPayables(now = new Date()) {
   );
   return {
     bills: bills.sort((a, b) => a.days - b.days),
-    subledgerTotal: total(suppliers.map(balanceOf)),
+    subledgerTotal: ledgerDebt(suppliers),
   };
 }
 
@@ -268,8 +269,6 @@ export async function getStockMovement(now = new Date()) {
         reservedQty: true,
         unitCost: true,
         minStock: true,
-        assembled: true,
-        _count: { select: { components: true } },
         createdAt: true,
       },
     }),
@@ -299,10 +298,7 @@ export async function getStockMovement(now = new Date()) {
       onHand,
       available,
       units,
-      perDay,
       minStock: p.minStock === null ? null : Number(p.minStock),
-      /** Assembled here from parts, not bought. */
-      selfMade: p.assembled && p._count.components > 0,
       value: Math.max(0, onHand) * Number(p.unitCost),
       daysLeft: perDay > 0 ? Math.max(0, Math.floor(available / perDay)) : null,
       ageDays: dayDiff(p.createdAt, now),
@@ -312,11 +308,16 @@ export async function getStockMovement(now = new Date()) {
 
 export type StockItem = Awaited<ReturnType<typeof getStockMovement>>[number];
 
-/** Items people are buying that will run out within `days`, soonest first. */
-export function runningOut(items: StockItem[], days = 14) {
+/**
+ * Items people are buying that will run out within `days`, soonest first. With
+ * `minimum`, also those below the least that somebody wants to keep.
+ */
+export function runningOut(items: StockItem[], days = 14, { minimum = false } = {}) {
+  const left = (i: StockItem) => i.daysLeft ?? Infinity;
+  const tooFew = (i: StockItem) => minimum && i.minStock !== null && i.available < i.minStock;
   return items
-    .filter((i) => i.daysLeft !== null && i.daysLeft <= days)
-    .sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0) || b.units - a.units);
+    .filter((i) => left(i) <= days || tooFew(i))
+    .sort((a, b) => (left(a) === left(b) ? b.units - a.units : left(a) - left(b)));
 }
 
 /** Rupiah tied up in stock, split by how quickly it is turning back into money. */
@@ -371,7 +372,7 @@ export async function getApprovalQueue(now = new Date()) {
 // ── Are the books in order? ─────────────────────────────────────────────────
 
 export async function getLedgerChecks() {
-  const [totals, control, negativeStock, discrepancies] = await Promise.all([
+  const [totals, control, negativeStock, discrepancies, returnsDiffer] = await Promise.all([
     prisma.journalLine.aggregate({ _sum: { debit: true, credit: true } }),
     prisma.account.findMany({
       where: { code: { in: ["1100", "2000"] } },
@@ -379,6 +380,9 @@ export async function getLedgerChecks() {
     }),
     prisma.product.count({ where: { isActive: true, quantityOnHand: { lt: 0 } } }),
     prisma.purchase.count({
+      where: { receiptDiscrepancy: true, receivedAt: { gte: addDays(new Date(), -30) } },
+    }),
+    prisma.salesReturn.count({
       where: { receiptDiscrepancy: true, receivedAt: { gte: addDays(new Date(), -30) } },
     }),
   ]);
@@ -395,5 +399,6 @@ export async function getLedgerChecks() {
     ap,
     negativeStock,
     discrepancies,
+    returnsDiffer,
   };
 }

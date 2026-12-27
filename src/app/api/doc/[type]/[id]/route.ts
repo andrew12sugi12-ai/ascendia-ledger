@@ -132,7 +132,7 @@ export async function GET(
       driver: note.driver || undefined,
       vehicle: note.vehicle || undefined,
       order: note.sale.reference || note.sale.id.slice(0, 8),
-      lines: note.sale.lines.map((l) => ({
+      lines: note.lines.map((l) => ({
         sku: l.product.sku,
         name: l.product.name,
         qty: fmtQty(Number(l.quantity)),

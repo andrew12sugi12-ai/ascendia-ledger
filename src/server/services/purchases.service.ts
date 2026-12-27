@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { JournalSourceType, Prisma } from "@/generated/prisma";
 import { amountIn, betweenDays, PAGE_SIZE, type ListFilter } from "@/lib/list-params";
+import { businessToday } from "@/lib/report-dates";
 import { UserError } from "@/server/errors";
 import { logAudit } from "@/server/services/audit.service";
 import { loadSupplierAccounts, openDocuments, openIds } from "@/server/services/balances.service";
@@ -13,6 +14,7 @@ import { takeBackLandedCosts } from "@/server/services/landed-cost.service";
 import { lockRow } from "@/server/services/locks";
 import { assertPeriodOpen } from "@/server/services/period.service";
 import { postingAccounts } from "@/server/services/posting-accounts";
+import { checkOrderFor, lockExpectedOrder } from "@/server/services/purchase-orders.service";
 import {
   openStock,
   round2,
@@ -31,6 +33,8 @@ export type RecordPurchaseInput = {
   supplierId: string;
   paymentAccountId: string;
   reference?: string | null;
+  /** The order these goods came for. */
+  purchaseOrderId?: string | null;
   createdById: string;
   lines: { productId: string; quantity: number; unitCost: number }[];
 };
@@ -52,46 +56,117 @@ const totalOf = (lines: { lineTotal: Decimal }[]) =>
 
 const MEMO = "Purchase from supplier";
 
-export async function recordPurchase(input: RecordPurchaseInput) {
-  return prisma.$transaction(async (tx) => {
-    const lines = toLines(input.lines);
-    const totalAmount = totalOf(lines);
-    const stock = await openStock(
-      tx,
-      lines.map((l) => l.productId)
-    );
-    for (const l of lines) stock.add(l.productId, l.quantity, l.lineTotal);
-    await saveStock(tx, stock);
+async function postPurchase(tx: Tx, input: RecordPurchaseInput) {
+  const lines = toLines(input.lines);
+  const totalAmount = totalOf(lines);
+  const stock = await openStock(
+    tx,
+    lines.map((l) => l.productId)
+  );
+  for (const l of lines) stock.add(l.productId, l.quantity, l.lineTotal);
+  await saveStock(tx, stock);
 
+  const account = await postingAccounts(tx);
+  const entry = await createJournalEntry(
+    {
+      date: input.date,
+      reference: input.reference,
+      memo: MEMO,
+      sourceType: JournalSourceType.PURCHASE,
+      createdById: input.createdById,
+      lines: [
+        { accountId: account("inventory"), debit: totalAmount.toNumber(), credit: 0 },
+        { accountId: input.paymentAccountId, debit: 0, credit: totalAmount.toNumber() },
+      ],
+      mayBeEmpty: true,
+    },
+    tx
+  );
+  return tx.purchase.create({
+    data: {
+      date: input.date,
+      dueDate: input.dueDate ?? null,
+      supplierId: input.supplierId,
+      paymentAccountId: input.paymentAccountId,
+      reference: input.reference?.trim() || null,
+      purchaseOrderId: input.purchaseOrderId || null,
+      totalAmount,
+      journalEntryId: entry.id,
+      createdById: input.createdById,
+      lines: { create: lines },
+    },
+  });
+}
+
+export async function recordPurchase(input: Omit<RecordPurchaseInput, "purchaseOrderId">) {
+  return prisma.$transaction((tx) => postPurchase(tx, input));
+}
+
+type Counted = { productId: string; left: number; quantity: number };
+
+/**
+ * Goods of an order reached the warehouse. What was counted goes into stock, and
+ * becomes a bill at the prices of the order, for the accountant to add the
+ * supplier's invoice to. What didn't come is still expected.
+ */
+export async function receiveOrder(
+  orderId: string,
+  counted: Counted[],
+  note: string | undefined,
+  userId: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const order = await lockExpectedOrder(tx, orderId);
+    const seen = new Map(counted.map((c) => [c.productId, c]));
+    if (order.goods.some((g) => g.left > 0 && seen.get(g.productId)?.left !== g.left)) {
+      throw new UserError(
+        "This order has changed in the meantime. Reload the page and count again.",
+        "PO ini sudah berubah. Muat ulang halaman, lalu hitung lagi."
+      );
+    }
+    const goods = order.lines.flatMap(({ productId, unitCost }) => {
+      const { left = 0, quantity = 0 } = seen.get(productId) ?? {};
+      return quantity > 0 ? [{ productId, quantity, unitCost: Number(unitCost), left }] : [];
+    });
+    if (goods.length === 0) {
+      throw new UserError(
+        "Fill in how many arrived.",
+        "Isi dulu berapa barang yang tiba."
+      );
+    }
     const account = await postingAccounts(tx);
-    const entry = await createJournalEntry(
-      {
-        date: input.date,
-        reference: input.reference,
-        memo: MEMO,
-        sourceType: JournalSourceType.PURCHASE,
-        createdById: input.createdById,
-        lines: [
-          { accountId: account("inventory"), debit: totalAmount.toNumber(), credit: 0 },
-          { accountId: input.paymentAccountId, debit: 0, credit: totalAmount.toNumber() },
-        ],
-        mayBeEmpty: true,
-      },
-      tx
-    );
-    return tx.purchase.create({
+    const purchase = await postPurchase(tx, {
+      date: businessToday(),
+      supplierId: order.supplierId,
+      paymentAccountId: account("payable"),
+      purchaseOrderId: orderId,
+      createdById: userId,
+      lines: goods,
+    });
+    await tx.$executeRaw`UPDATE "PurchaseLine" SET "receivedQty" = "quantity" WHERE "purchaseId" = ${purchase.id}`;
+    const discrepancy = goods.some((g) => g.quantity > g.left);
+    await tx.purchase.update({
+      where: { id: purchase.id },
       data: {
-        date: input.date,
-        dueDate: input.dueDate ?? null,
-        supplierId: input.supplierId,
-        paymentAccountId: input.paymentAccountId,
-        reference: input.reference?.trim() || null,
-        totalAmount,
-        journalEntryId: entry.id,
-        createdById: input.createdById,
-        lines: { create: lines },
+        receivedAt: new Date(),
+        receivedById: userId,
+        receiptNote: note?.trim() || null,
+        receiptDiscrepancy: discrepancy,
       },
     });
+    await logAudit(
+      "RECEIVE_PURCHASE",
+      {
+        purchaseId: purchase.id,
+        order: order.number,
+        supplier: order.supplier.name,
+        goods: goods.map(({ productId, quantity, left }) => ({ productId, quantity, expected: left })),
+        discrepancy,
+      },
+      userId,
+      tx
+    );
+    return purchase;
   });
 }
 
@@ -171,7 +246,7 @@ const lineKeys = (lines: { productId: string; quantity: Decimal; unitCost: Decim
 /** Change a purchase. It stays the same record, with what the warehouse counted. */
 export async function updatePurchase(
   purchaseId: string,
-  input: Omit<RecordPurchaseInput, "createdById">,
+  input: Omit<RecordPurchaseInput, "createdById" | "purchaseOrderId">,
   userId: string
 ) {
   return prisma.$transaction(async (tx) => {
@@ -181,6 +256,7 @@ export async function updatePurchase(
       userId,
       tx
     );
+    if (purchase.purchaseOrderId) await checkOrderFor(tx, purchase.purchaseOrderId, input);
     const lines = toLines(input.lines);
     const totalAmount = totalOf(lines);
     const account = await postingAccounts(tx);
@@ -353,6 +429,13 @@ export async function deletePurchase(purchaseId: string, userId: string) {
 }
 
 /** One page of the purchase list, with what is still unpaid on each bill. */
+/** Goods the warehouse received that still need the supplier's invoice number. */
+export async function countWithoutInvoice() {
+  return prisma.purchase.count({
+    where: { purchaseOrderId: { not: null }, receivedAt: { not: null }, reference: null },
+  });
+}
+
 export async function listPurchases(filter: ListFilter) {
   const { q, status, page } = filter;
   const onlyOpen = status === "unpaid" || status === "overdue";
@@ -366,6 +449,7 @@ export async function listPurchases(filter: ListFilter) {
       ? [
           { supplier: { name: text } },
           { reference: text },
+          { purchaseOrder: { number: text } },
           { id: { startsWith: q.toLowerCase() } },
           ...(amount ? [{ totalAmount: amount }] : []),
         ]
@@ -377,7 +461,10 @@ export async function listPurchases(filter: ListFilter) {
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
-      include: { supplier: { select: { name: true } } },
+      include: {
+        supplier: { select: { name: true } },
+        purchaseOrder: { select: { number: true } },
+      },
     }),
     prisma.purchase.count({ where }),
     prisma.purchase.aggregate({ where, _sum: { totalAmount: true } }),
@@ -393,6 +480,7 @@ export async function listPurchases(filter: ListFilter) {
       date: r.date,
       dueDate: r.dueDate,
       reference: r.reference,
+      orderNumber: r.purchaseOrder?.number ?? null,
       supplier: r.supplier.name,
       total: Number(r.totalAmount),
       open: open.get(r.id) ?? null,
@@ -409,6 +497,7 @@ export async function getPurchase(id: string) {
       journalEntry: { include: { lines: { include: { account: true } } } },
       lines: { orderBy: { id: "asc" }, include: { product: true } },
       landedCosts: { orderBy: { createdAt: "asc" } },
+      purchaseOrder: { select: { id: true, number: true } },
     },
   });
 }

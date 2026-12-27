@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Fraunces, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider } from "@/components/i18n-provider";
@@ -27,6 +27,15 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "PT Ascendia Agni Perkasa Ledger",
   description: "Accounting ledger for PT Ascendia Agni Perkasa",
+  // What an iPhone writes below the icon on the home screen.
+  appleWebApp: { capable: true, title: "Ascendia" },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
 };
 
 export default async function RootLayout({

@@ -3,6 +3,7 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { useI18n } from "@/components/i18n-provider";
+import { LineHelp } from "@/components/sales/sale-help";
 import { Button } from "@/components/ui/button";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -50,7 +51,9 @@ export function ProductLines({
   }));
   // One product may be on several lines; they share the same stock.
   const wanted = new Map<string, number>();
-  for (const l of lines) wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + (l.quantity || 0));
+  for (const l of lines) {
+    wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + (l.quantity || 0));
+  }
 
   return (
     <div className="space-y-3">
@@ -71,7 +74,7 @@ export function ProductLines({
         const product = byId.get(line?.productId);
         const available = product?.available;
         const price = line?.[priceField] || 0;
-        const total = <>{formatIDR((line?.quantity || 0) * price)}</>;
+        const total = formatIDR((line?.quantity || 0) * price);
         return (
           <div key={row.id} className={cn("grid items-start gap-3 border-b pb-3", COLUMNS)}>
             <FormField
@@ -159,6 +162,7 @@ export function ProductLines({
             >
               <Trash2 className="size-4" />
             </Button>
+            {priceField === "unitPrice" && <LineHelp index={i} />}
             <p className="col-span-3 flex justify-between text-sm sm:hidden">
               <span className="text-muted-foreground">{dict.purchases.lineTotal}</span>
               <span className="font-medium tabular-nums">{total}</span>
@@ -172,7 +176,7 @@ export function ProductLines({
         variant="outline"
         size="sm"
         onClick={() =>
-          append({ productId: "", quantity: 1, [priceField]: 0 } as LinesForm["lines"][number])
+          append({ productId: "", quantity: 1, [priceField]: 0 } as unknown as LinesForm["lines"][number])
         }
       >
         <Plus className="size-4" />

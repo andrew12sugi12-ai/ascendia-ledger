@@ -19,17 +19,27 @@ export type ViewItem = {
   qty: number;
   /** What was counted when the goods were checked in. */
   arrived?: number | null;
+  /** Of those, how many can't be sold anymore. */
+  damaged?: number;
 };
 
 const qty = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 /** "12 items": opens the list, which is often too long to show in a table row. */
-export function ItemsButton({ items, title }: { items: ViewItem[]; title: string }) {
+export function ItemsButton({
+  items,
+  title,
+  size = "xs",
+}: {
+  items: ViewItem[];
+  title: string;
+  size?: "xs" | "sm";
+}) {
   const t = useI18n().dict.warehouse;
   const counted = items.some((i) => i.arrived != null);
   return (
     <Dialog>
-      <DialogTrigger render={<Button variant="outline" size="xs" />}>
+      <DialogTrigger render={<Button variant="outline" size={size} />}>
         <List />
         {fill(t.itemsCount, { n: items.length })}
       </DialogTrigger>
@@ -52,6 +62,11 @@ export function ItemsButton({ items, title }: { items: ViewItem[]; title: string
                   <td>
                     {item.name}
                     <span className="block font-mono text-xs text-muted-foreground">{item.sku}</span>
+                    {!!item.damaged && (
+                      <span className="block text-xs text-destructive">
+                        {fill(t.nDamaged, { n: qty(item.damaged) })}
+                      </span>
+                    )}
                   </td>
                   <td className="text-right tabular-nums">{qty(item.qty)}</td>
                   {counted && (

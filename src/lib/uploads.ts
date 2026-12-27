@@ -5,3 +5,4 @@ import path from "path";
 export const UPLOAD_ROOT = process.env.UPLOAD_DIR || path.join(process.cwd(), "uploads");
 export const PAYMENTS_DIR = path.join(UPLOAD_ROOT, "payments");
 export const EXPENSE_REQUESTS_DIR = path.join(UPLOAD_ROOT, "expense-requests");
+export const DELIVERIES_DIR = path.join(UPLOAD_ROOT, "deliveries");

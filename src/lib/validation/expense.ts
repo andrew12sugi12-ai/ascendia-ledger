@@ -17,3 +17,10 @@ export const expenseSchema = expenseClaimSchema.extend({
 
 export type ExpenseClaimInput = z.infer<typeof expenseClaimSchema>;
 export type ExpenseInput = z.infer<typeof expenseSchema>;
+
+/** An expense that comes back every month, from the first date on. */
+export const recurringExpenseSchema = expenseSchema
+  .omit({ date: true })
+  .extend({ firstDate: dateField });
+
+export type RecurringExpenseInput = z.infer<typeof recurringExpenseSchema>;

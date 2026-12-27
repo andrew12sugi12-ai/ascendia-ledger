@@ -6,6 +6,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { buttonVariants } from "@/components/ui/button";
 import { useAction } from "@/components/use-action";
 import type { ActionResult } from "@/lib/action-result";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { UPLOAD_TYPES, uploadProblem, type UploadProblem } from "@/lib/upload-rules";
 import { cn } from "@/lib/utils";
 
@@ -28,14 +29,15 @@ export function UploadButton<T>({
   types?: string[];
   check?: (file: File) => UploadProblem | null;
   hint?: string;
-  size?: "xs" | "default";
+  size?: "xs" | "sm" | "default";
 }) {
   const { dict, locale } = useI18n();
   const { run, busy } = useAction();
   const Icon = busy ? Loader2 : Upload;
 
-  function send(file: File | undefined) {
-    if (!file) return;
+  async function send(picked: File | undefined) {
+    if (!picked) return;
+    const file = await shrinkPhoto(picked);
     const problem = check(file);
     if (problem) {
       toast.error(problem[locale === "id" ? 1 : 0]);
@@ -51,7 +53,7 @@ export function UploadButton<T>({
     <label
       title={hint ?? dict.payments.proofHint}
       className={cn(
-        buttonVariants({ variant: size === "xs" ? "outline" : "default", size }),
+        buttonVariants({ variant: size === "default" ? "default" : "outline", size }),
         "focus-within:ring-3 focus-within:ring-ring/50",
         busy ? "cursor-wait opacity-50" : "cursor-pointer"
       )}

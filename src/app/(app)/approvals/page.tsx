@@ -89,11 +89,10 @@ function OrderCard({ order, credit, dict }: { order: Order; credit: CreditSnapsh
           </TableHeader>
           <TableBody>
             {order.lines.map((l) => {
-              const below = l.unitPrice < l.listPrice - 0.005;
               const price = (
                 <>
                   {formatIDR(l.unitPrice)}
-                  {below && (
+                  {l.unitPrice < l.listPrice - 0.005 && (
                     <span className="block text-xs text-warning">
                       {fill(t.listPrice, { price: formatIDR(l.listPrice) })}
                     </span>

@@ -11,6 +11,8 @@ export const paymentSchema = z
     method: z.enum(PAYMENT_METHODS),
     customerId: z.string().optional(),
     supplierId: z.string().optional(),
+    // A deposit for goods on order from this supplier.
+    purchaseOrderId: z.string().optional(),
     accountId: z.string().min(1, "Account is required"),
     amount: z.number().positive("Amount must be greater than zero"),
     // Actual IDR through the cash/bank account (foreign-currency settlements).

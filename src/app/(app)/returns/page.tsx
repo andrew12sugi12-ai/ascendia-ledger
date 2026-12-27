@@ -23,7 +23,7 @@ export default async function ReturnsPage({
   const [dict, params] = await Promise.all([getDict(), searchParams]);
   const t = dict.returns;
   const filter = readListFilter(params);
-  const { rows, total } = await listSalesReturns(filter);
+  const { waiting, rows, total } = await listSalesReturns(filter);
   const filtered = !!(filter.q || filter.from || filter.to);
 
   return (
@@ -33,6 +33,34 @@ export default async function ReturnsPage({
         <p className="text-sm text-muted-foreground">{fill(t.pickSale, { button: t.newReturn })}</p>
       </div>
       <ListFilters placeholder={t.searchHint} />
+
+      {waiting.length > 0 && filter.page === 1 && (
+        <section className="rounded-xl border bg-card p-4">
+          <h2 className="font-medium">{t.waiting}</h2>
+          <p className="text-sm text-muted-foreground">{t.waitingHelp}</p>
+          <ul className="mt-3 divide-y border-t">
+            {waiting.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 py-3 last:pb-0">
+                <div className="min-w-0">
+                  <Link href={`/returns/${r.id}`} className="font-medium hover:underline">
+                    {r.customer.name}
+                  </Link>
+                  <p className="text-sm text-muted-foreground">
+                    {[r.date.toLocaleDateString("id-ID"), r.number, r.reason]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm tabular-nums">
+                  {fill(dict.po.pieces, {
+                    n: r.lines.reduce((sum, l) => sum + Number(l.quantity), 0).toLocaleString("id-ID"),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Table>
         <TableHeader>

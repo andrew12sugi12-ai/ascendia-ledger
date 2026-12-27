@@ -1,6 +1,7 @@
 import { getDict, getLocale } from "@/lib/i18n/server";
 import { fill } from "@/lib/i18n/fill";
 import { getWarehouseDashboard } from "@/server/services/dashboard-warehouse.service";
+import { ArrivedPanel } from "@/components/dashboard/arrived-panel";
 import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
   BarList,
@@ -29,6 +30,12 @@ export default async function WarehousePage() {
     valueSub: days === 0 ? t.today : fill(t.waiting, { n: days }),
     valueTone: days >= 7 ? "bad" : days >= 3 ? "warn" : undefined,
   });
+  const expected = (date: Date | null, late: boolean): Pick<Row, "valueSub" | "valueTone"> => ({
+    valueSub: date
+      ? fill(late ? t.expectedLate : t.expectedOn, { date: date.toLocaleDateString("id-ID") })
+      : t.expectedUnknown,
+    valueTone: late ? "bad" : undefined,
+  });
 
   const lanes = [
     {
@@ -38,7 +45,25 @@ export default async function WarehousePage() {
       action: { href: "/warehouse/deliveries", label: t.sendLink },
       rows: d.toSend.map((o) => ({
         ...o,
-        sub: [o.place, o.note ? fill(t.hasNote, { number: o.note }) : t.noNote].filter(Boolean).join(" · "),
+        ...waited(o.waiting),
+        sub: [
+          o.place,
+          o.partly && t.restOnly,
+          o.note ? fill(t.hasNote, { number: o.note }) : t.noNote,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    },
+    {
+      title: t.comingTitle,
+      total: t.comingOrders,
+      none: t.comingNone,
+      action: { href: "/warehouse/receiving", label: t.comingLink },
+      rows: d.coming.map((o) => ({
+        ...o,
+        ...expected(o.expectedDate, o.late),
+        sub: `${o.number} · ${o.atPort ? dict.po.atPort : t.notAtPortYet}`,
       })),
     },
     {
@@ -46,14 +71,14 @@ export default async function WarehousePage() {
       total: t.deliveries,
       none: t.receiveNone,
       action: { href: "/warehouse/receiving", label: t.receiveLink },
-      rows: d.toReceive.map((p) => ({ ...p, sub: undefined })),
+      rows: d.toReceive.map((p) => ({ ...p, ...waited(p.waiting), sub: undefined })),
     },
     {
       title: t.returnTitle,
       total: t.returns,
       none: t.returnNone,
       action: { href: "/warehouse/returns", label: t.returnLink },
-      rows: d.returns.map((r) => ({ ...r, sub: undefined })),
+      rows: d.returns.map((r) => ({ ...r, ...waited(r.waiting), sub: undefined })),
     },
   ];
 
@@ -67,7 +92,7 @@ export default async function WarehousePage() {
     <div className="space-y-6">
       <DashboardHeader title={dict.warehouse.title} subtitle={t.subtitle} />
 
-      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-2">
         {lanes.map((lane) => (
           <Panel key={lane.title} title={lane.title} action={lane.rows.length > 0 ? lane.action : undefined}>
             {lane.rows.length === 0 ? (
@@ -86,7 +111,8 @@ export default async function WarehousePage() {
                     title: r.name,
                     sub: r.sub,
                     value: count(t.units, r.units),
-                    ...waited(r.waiting),
+                    valueSub: r.valueSub,
+                    valueTone: r.valueTone,
                     href: lane.action.href,
                   }))}
                 />
@@ -137,7 +163,13 @@ export default async function WarehousePage() {
         </Panel>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        <ArrivedPanel
+          dict={dict}
+          locale={locale}
+          action={{ href: "/warehouse/receiving", label: dict.arrivedPanel.all }}
+          className="lg:col-span-2 xl:col-span-1"
+        />
         <Panel title={t.paceTitle} hint={t.paceHint}>
           {incoming + sent === 0 ? (
             <Empty>{t.paceNone}</Empty>

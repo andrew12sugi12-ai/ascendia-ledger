@@ -52,7 +52,7 @@ const DOCUMENT_SELECT = {
   deliveryNotes: {
     where: { status: { not: DeliveryNoteStatus.CANCELLED } },
     select: { id: true, number: true, date: true },
-    orderBy: { date: "desc" },
+    orderBy: { createdAt: "desc" },
     take: 1,
   },
 } satisfies Prisma.SaleSelect;

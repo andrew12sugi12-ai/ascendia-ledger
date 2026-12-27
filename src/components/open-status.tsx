@@ -24,12 +24,13 @@ export function OpenStatus({
     );
   }
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+    // Plain text flow, so that it follows the side its column is aligned to.
+    <span className="inline-block whitespace-normal">
       <Badge variant={open.daysLate > 0 ? "destructive" : "secondary"}>
         {open.daysLate > 0 ? fill(t.daysLate, { n: open.daysLate }) : t.unpaid}
-      </Badge>
+      </Badge>{" "}
       {open.open < total - 0.005 && (
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           {fill(t.stillOpen, { amount: formatIDR(open.open) })}
         </span>
       )}

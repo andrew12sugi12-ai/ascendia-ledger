@@ -1,5 +1,6 @@
 import { ConfirmReceipt } from "@/components/warehouse/confirm-receipt";
 import { ItemsButton } from "@/components/warehouse/items-button";
+import { ReturnReceipt } from "@/components/warehouse/return-receipt";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -13,6 +14,8 @@ import { fill } from "@/lib/i18n/fill";
 import { getDict } from "@/lib/i18n/server";
 
 type Document = {
+  /** A return that is booked once the warehouse has counted it. */
+  pending?: boolean;
   id: string;
   date: Date;
   receivedAt: Date | null;
@@ -22,9 +25,13 @@ type Document = {
     id: string;
     quantity: { toString(): string };
     receivedQty: { toString(): string } | null;
+    damagedQty?: { toString(): string };
     product: { sku: string; name: string };
   }[];
 };
+
+const toCount = (doc: Document) =>
+  doc.lines.map((l) => ({ id: l.id, ...l.product, qty: Number(l.quantity) }));
 
 /** Goods to check in: purchases from suppliers, or returns from tokos. */
 export async function CheckInTable({
@@ -71,6 +78,7 @@ export async function CheckInTable({
                     ...l.product,
                     qty: Number(l.quantity),
                     arrived: l.receivedQty === null ? null : Number(l.receivedQty),
+                    damaged: Number(l.damagedQty ?? 0),
                   }))}
                 />
               </TableCell>
@@ -90,16 +98,10 @@ export async function CheckInTable({
                 )}
               </TableCell>
               <TableCell className="text-right">
-                {!doc.receivedAt && (
-                  <ConfirmReceipt
-                    id={doc.id}
-                    kind={kind}
-                    lines={doc.lines.map((l) => ({
-                      id: l.id,
-                      ...l.product,
-                      qty: Number(l.quantity),
-                    }))}
-                  />
+                {doc.receivedAt ? null : doc.pending ? (
+                  <ReturnReceipt id={doc.id} lines={toCount(doc)} />
+                ) : (
+                  <ConfirmReceipt id={doc.id} kind={kind} lines={toCount(doc)} />
                 )}
               </TableCell>
             </TableRow>

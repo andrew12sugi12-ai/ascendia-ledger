@@ -1,6 +1,7 @@
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { ExpenseForm } from "@/components/expenses/expense-form";
 import { MonthFilter } from "@/components/expenses/month-filter";
+import { OpenExpenses } from "@/components/expenses/open-expenses";
 import { Badge } from "@/components/ui/badge";
 import { LinkButton } from "@/components/ui/link-button";
 import {
@@ -13,26 +14,29 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatIDR } from "@/lib/currency";
-import { getDict } from "@/lib/i18n/server";
+import { getDict, getLocale } from "@/lib/i18n/server";
 import { monthRange } from "@/lib/report-dates";
 import { deleteExpenseAction } from "@/server/actions/expenses.actions";
 import { accountOption, listCashBankAccounts } from "@/server/services/accounts.service";
 import { getBankPrefill } from "@/server/services/bank.service";
 import { listExpenses } from "@/server/services/expenses.service";
+import { listOpenExpenses } from "@/server/services/recurring-expenses.service";
 
 export default async function ExpensesPage({
   searchParams,
 }: {
   searchParams: Promise<{ month?: string; bankLine?: string }>;
 }) {
-  const [dict, params] = await Promise.all([getDict(), searchParams]);
+  const [dict, locale, params] = await Promise.all([getDict(), getLocale(), searchParams]);
   const t = dict.expenses;
   const { start, end } = monthRange(params.month);
-  const [expenses, accounts, bankLine] = await Promise.all([
+  const [expenses, cashBank, bankLine, open] = await Promise.all([
     listExpenses(start, end),
     listCashBankAccounts(),
     getBankPrefill(params.bankLine),
+    listOpenExpenses(),
   ]);
+  const accounts = cashBank.map(accountOption);
 
   const totalByCategory = new Map<string, number>();
   for (const e of expenses) {
@@ -43,10 +47,17 @@ export default async function ExpensesPage({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">{t.title}</h1>
-        <MonthFilter defaultValue={monthRange().month} />
+        <div className="flex flex-wrap items-center gap-2">
+          <LinkButton href="/expenses/recurring" variant="outline">
+            {dict.recurring.title}
+          </LinkButton>
+          <MonthFilter defaultValue={monthRange().month} />
+        </div>
       </div>
 
-      <ExpenseForm accounts={accounts.map(accountOption)} bankLine={bankLine} />
+      <OpenExpenses expenses={open} accounts={accounts} dict={dict} locale={locale} />
+
+      <ExpenseForm accounts={accounts} bankLine={bankLine} />
 
       <div className="flex flex-wrap gap-3 text-sm">
         {[...totalByCategory].map(([category, amount]) => (

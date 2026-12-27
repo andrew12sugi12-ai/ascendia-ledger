@@ -8,6 +8,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { ProductLines, type ProductOption } from "@/components/products/product-lines";
 import { CreditCheck } from "@/components/sales/credit-check";
 import { DiscountFields, SaleTotals, useSaleTotals } from "@/components/sales/discount-fields";
+import { SaleHelp } from "@/components/sales/sale-help";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Field, Form } from "@/components/ui/form";
@@ -55,7 +56,9 @@ export function SaleForm(props: Props) {
   });
   return (
     <Form {...form}>
-      <SaleFields form={form} {...props} />
+      <SaleHelp saleId={props.sale?.id}>
+        <SaleFields form={form} {...props} />
+      </SaleHelp>
     </Form>
   );
 }

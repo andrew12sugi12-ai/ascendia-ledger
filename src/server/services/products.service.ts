@@ -81,11 +81,17 @@ export async function listStockableProducts(alsoIds: string[] = []) {
 // Candidate parts that can be added to a bike's bill of materials: any active
 // product that is not itself a bike (no nesting), excluding the bike being edited.
 // `alsoIds` keeps the parts it already has, whatever they are now.
+/** What a bike can be made of. Boxes are bought and counted apart from the bikes. */
 export async function listComponentCandidates(excludeProductId?: string, alsoIds: string[] = []) {
   return prisma.product.findMany({
     where: {
       OR: [
-        { isActive: true, components: { none: {} }, id: { not: excludeProductId } },
+        {
+          isActive: true,
+          category: { not: "PACKAGING" },
+          components: { none: {} },
+          id: { not: excludeProductId },
+        },
         { id: { in: alsoIds } },
       ],
     },
@@ -250,6 +256,7 @@ export async function deleteProduct(id: string, userId: string) {
         _count: {
           select: {
             purchaseLines: true,
+            purchaseOrderLines: true,
             saleLines: true,
             salesReturnLines: true,
             assembliesAsBike: true,
@@ -262,8 +269,8 @@ export async function deleteProduct(id: string, userId: string) {
     const { usedInBikes, ...history } = product._count;
     if (Object.values(history).some((n) => n > 0)) {
       throw new UserError(
-        "This product has purchases, sales or assemblies on record, so it can't be deleted. Set it to Inactive instead.",
-        "Produk ini sudah punya riwayat pembelian, penjualan, atau perakitan, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
+        "This product has orders, purchases, sales or assemblies on record, so it can't be deleted. Set it to Inactive instead.",
+        "Produk ini sudah punya riwayat pesanan, pembelian, penjualan, atau perakitan, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
       );
     }
     if (usedInBikes > 0) {

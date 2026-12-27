@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConfirmButton } from "@/components/admin/confirm-button";
 import { ConfirmDeleteButton } from "@/components/admin/confirm-delete-button";
 import { Details } from "@/components/details";
 import { OpenStatus } from "@/components/open-status";
+import { Badge } from "@/components/ui/badge";
 import { UnpostedBadge } from "@/components/sales/unposted-badge";
 import { LinkButton } from "@/components/ui/link-button";
 import {
@@ -13,10 +15,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DeliveryProof } from "@/components/warehouse/delivery-actions";
+import { ItemsButton } from "@/components/warehouse/items-button";
 import { formatIDR } from "@/lib/currency";
+import { deliveryProgress } from "@/lib/delivery";
 import { fill } from "@/lib/i18n/fill";
 import { getDict } from "@/lib/i18n/server";
 import { deleteSaleAction } from "@/server/actions/sales.actions";
+import { closeDeliveryAction } from "@/server/actions/warehouse.actions";
 import { dueDateOf, isPosted } from "@/server/sale-status";
 import { loadCustomerAccounts, openDocuments } from "@/server/services/balances.service";
 import { getSale } from "@/server/services/sales.service";
@@ -43,16 +49,17 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
   ].flatMap(({ entry, label }) =>
     entry ? [{ href: `/journal-entries/${entry.id}`, label }] : []
   );
-  const documents = [
-    ...sale.deliveryNotes.map((d) => ({
-      href: `/warehouse/deliveries/${d.id}/print`,
-      label: fill(t.sjDoc, { number: d.number }),
-    })),
-    ...sale.salesReturns.map((r) => ({
-      href: `/returns/${r.id}`,
-      label: fill(t.returnDoc, { number: r.number ?? day(r.date) }),
-    })),
-  ];
+  const documents = sale.salesReturns.map((r) => ({
+    href: `/returns/${r.id}`,
+    label: [
+      fill(t.returnDoc, { number: r.number ?? day(r.date) }),
+      !r.revenueJournalEntryId && `(${dict.returns.waiting})`,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  }));
+  const goods = deliveryProgress(sale.lines, sale.deliveryNotes);
+  const unitsLeft = goods.reduce((sum, g) => sum + g.left, 0);
 
   return (
     <div className="space-y-6">
@@ -178,6 +185,65 @@ export default async function SaleDetailPage({ params }: { params: Promise<{ id:
           <dd>{formatIDR(sale.totalCOGS)}</dd>
         </div>
       </dl>
+
+      {sale.deliveryNotes.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">{t.deliveries}</h2>
+          <ul className="divide-y rounded-lg border">
+            {sale.deliveryNotes.map((note) => (
+              <li
+                key={note.id}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Link
+                    href={`/warehouse/deliveries/${note.id}/print`}
+                    className="font-medium underline underline-offset-2"
+                  >
+                    {note.number}
+                  </Link>
+                  {note.status === "DELIVERED" ? (
+                    <Badge variant="outline">
+                      {fill(t.arrivedOn, { date: day(note.deliveredAt ?? note.date) })}
+                    </Badge>
+                  ) : (
+                    <Badge variant="secondary">{t.onTheWay}</Badge>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ItemsButton
+                    size="sm"
+                    title={`${sale.customer.name} · ${note.number}`}
+                    items={note.lines.map((l) => ({ ...l.product, qty: Number(l.quantity) }))}
+                  />
+                  <DeliveryProof note={{ id: note.id, hasProof: !!note.proofPath }} />
+                </div>
+              </li>
+            ))}
+            {unitsLeft > 0 && (
+              <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                <p className="text-muted-foreground">
+                  {fill(sale.status === "DELIVERED" ? t.neverSent : t.notSentYet, {
+                    n: unitsLeft.toLocaleString("id-ID"),
+                  })}
+                </p>
+                {sale.status === "APPROVED" &&
+                  goods.some((g) => g.delivered > 0) &&
+                  goods.every((g) => g.onTheWay === 0) && (
+                    <ConfirmButton
+                      label={t.closeDelivery}
+                      title={t.closeDeliveryTitle}
+                      description={sale.customer.name}
+                      body={t.closeDeliveryBody}
+                      done={t.closeDeliveryDone}
+                      action={closeDeliveryAction.bind(null, sale.id)}
+                    />
+                  )}
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

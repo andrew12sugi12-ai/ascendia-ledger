@@ -1,8 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { AccountType } from "@/generated/prisma";
 import { PPN_ACCOUNTS, PPN_EFFECTIVE_RATE } from "@/lib/company";
-import { POSTED } from "@/server/sale-status";
-import { balanceOf, loadCustomerAccounts } from "@/server/services/balances.service";
+import { POSTED, RETURN_POSTED } from "@/server/sale-status";
+import {
+  balanceOf,
+  loadCustomerAccounts,
+  loadSupplierAccounts,
+  type DebtAccount,
+} from "@/server/services/balances.service";
 
 export type TrialBalanceRow = {
   accountId: string;
@@ -202,7 +207,7 @@ export async function getPpnOutputDetail(startDate: Date, endDate: Date): Promis
       orderBy: { date: "asc" },
     }),
     prisma.salesReturn.findMany({
-      where: { ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
+      where: { ...RETURN_POSTED, ppnAmount: { gt: 0 }, date: { gte: startDate, lte: endDate } },
       include: { customer: { select: { name: true, npwp: true } } },
       orderBy: { date: "asc" },
     }),
@@ -257,12 +262,41 @@ export async function getPpnInputDetail(startDate: Date, endDate: Date): Promise
 }
 
 const AR_ACCOUNT_CODE = "1100";
+const AP_ACCOUNT_CODE = "2000";
 const CUSTOMER_ADVANCE_CODE = "2400"; // synthetic presentation line (reclassified from AR)
+const SUPPLIER_ADVANCE_CODE = "1250"; // synthetic presentation line (reclassified from AP)
 const isCashBankCode = (code: string) => code.startsWith("10");
 // Intangible / non-physical long-term assets (trademarks, goodwill, software
 // licences) live in the 16xx code block, split out from tangible fixed assets.
 const isIntangibleCode = (code: string) => code.startsWith("16");
 const sumBalance = (rows: TrialBalanceRow[]) => rows.reduce((s, r) => s + r.balance, 0);
+
+const byCode = (a: TrialBalanceRow, b: TrialBalanceRow) => a.code.localeCompare(b.code);
+const worthShowing = (r: TrialBalanceRow) => Math.abs(r.balance) > 0.005;
+
+/**
+ * Add to an account in each of these lists, which share their rows. An account that
+ * had nothing on it, or that only exists on the balance sheet, gets a row.
+ */
+function raise(lists: TrialBalanceRow[][], code: string, name: string, amount: number) {
+  const row = lists[0].find((r) => r.code === code);
+  if (row) {
+    row.balance += amount;
+    return;
+  }
+  const type = code < "2000" ? AccountType.ASSET : AccountType.LIABILITY;
+  const added: TrialBalanceRow = {
+    accountId: `synthetic-${code}`,
+    code,
+    name,
+    type,
+    isLongTerm: false,
+    totalDebit: 0,
+    totalCredit: 0,
+    balance: amount,
+  };
+  for (const list of lists) list.push(added);
+}
 
 export async function getBalanceSheet(asOfDate: Date) {
   const trialBalance = await getTrialBalance(asOfDate);
@@ -319,66 +353,54 @@ export async function getBalanceSheet(asOfDate: Date) {
 
   // A customer who paid more than was billed: that is money we owe them (Uang
   // Muka Pelanggan), so it belongs under liabilities. Netted against what the
-  // others owe us, it would disappear from the balance sheet.
-  const customers = await loadCustomerAccounts({}, asOfDate);
-  const customerAdvances = customers.reduce((s, c) => s - Math.min(0, balanceOf(c)), 0);
-
-  let customerAdvanceRows: TrialBalanceRow[] = [];
+  // others owe us, it would disappear from the balance sheet. The same goes for a
+  // supplier we paid ahead (Uang Muka Pembelian), which is an asset.
+  const [customers, suppliers] = await Promise.all([
+    loadCustomerAccounts({}, asOfDate),
+    loadSupplierAccounts({}, asOfDate),
+  ]);
+  const overpaid = (a: DebtAccount) => -Math.min(0, balanceOf(a));
+  const customerAdvances = customers.reduce((s, c) => s + overpaid(c), 0);
+  const supplierAdvances = suppliers.reduce((s, x) => s + overpaid(x) + x.held, 0);
   if (customerAdvances > 0.005) {
-    // Gross the AR asset back up by the advance amount so receivables are shown
-    // at their true (positive) value, with the advance moved to liabilities.
-    const arRow = otherCurrentAssetRows.find((r) => r.code === AR_ACCOUNT_CODE);
-    if (arRow) {
-      arRow.balance += customerAdvances;
-    } else {
-      const grossed: TrialBalanceRow = {
-        accountId: "synthetic-ar",
-        code: AR_ACCOUNT_CODE,
-        name: "Piutang Usaha",
-        type: AccountType.ASSET,
-        isLongTerm: false,
-        totalDebit: 0,
-        totalCredit: 0,
-        balance: customerAdvances,
-      };
-      otherCurrentAssetRows.push(grossed);
-      assetRows.push(grossed);
-    }
-    customerAdvanceRows = [
-      {
-        accountId: "synthetic-advance",
-        code: CUSTOMER_ADVANCE_CODE,
-        name: "Uang Muka Pelanggan",
-        type: AccountType.LIABILITY,
-        isLongTerm: false,
-        totalDebit: 0,
-        totalCredit: 0,
-        balance: customerAdvances,
-      },
-    ];
+    // Receivables go up to what the others really owe, the advance to liabilities.
+    raise([assetRows, otherCurrentAssetRows], AR_ACCOUNT_CODE, "Piutang Usaha", customerAdvances);
+    raise(
+      [liabilityRows, currentLiabilityRows],
+      CUSTOMER_ADVANCE_CODE,
+      "Uang Muka Pelanggan",
+      customerAdvances
+    );
   }
-
-  const currentLiabilityRowsAll = [...currentLiabilityRows, ...customerAdvanceRows];
+  if (supplierAdvances > 0.005) {
+    raise([liabilityRows, currentLiabilityRows], AP_ACCOUNT_CODE, "Hutang Dagang", supplierAdvances);
+    raise(
+      [assetRows, otherCurrentAssetRows],
+      SUPPLIER_ADVANCE_CODE,
+      "Uang Muka Pembelian",
+      supplierAdvances
+    );
+  }
 
   // The totals come after the advances were moved: assets and liabilities both
   // rise by the same amount, so the sheet stays balanced.
   const totalCurrentAssets = cashBankTotal + sumBalance(otherCurrentAssetRows);
   const totalAssets = sumBalance(assetRows);
-  const totalCurrentLiabilities = sumBalance(currentLiabilityRowsAll);
-  const totalLiabilities = sumBalance(liabilityRows) + customerAdvances;
+  const totalCurrentLiabilities = sumBalance(currentLiabilityRows);
+  const totalLiabilities = sumBalance(liabilityRows);
 
   const isBalanced = Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
 
   return {
     cashBankRows,
     cashBankTotal,
-    otherCurrentAssetRows,
+    otherCurrentAssetRows: otherCurrentAssetRows.filter(worthShowing).sort(byCode),
     longTermAssetRows,
     intangibleAssetRows,
     totalCurrentAssets,
     totalLongTermAssets,
     totalIntangibleAssets,
-    currentLiabilityRows: currentLiabilityRowsAll,
+    currentLiabilityRows: currentLiabilityRows.filter(worthShowing).sort(byCode),
     longTermLiabilityRows,
     totalCurrentLiabilities,
     totalLongTermLiabilities,

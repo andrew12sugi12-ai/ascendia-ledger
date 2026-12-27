@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { dayDiff, monthsCovered } from "@/lib/dashboard-math";
+import { productClass } from "@/lib/inventory-scope";
 import { isCkd, sellableUnits, STOCK_SELECT } from "@/lib/stock";
 import {
   listNetSales,
@@ -81,7 +82,15 @@ export async function getAnalytics(start: Date, end: Date) {
     await unitsUsed(sales, { start, end }),
     await prisma.product.findMany({
       orderBy: { name: "asc" },
-      select: { id: true, sku: true, name: true, isActive: true, ...STOCK_SELECT },
+      select: {
+        id: true,
+        sku: true,
+        name: true,
+        isActive: true,
+        category: true,
+        _count: { select: { usedInBikes: true } },
+        ...STOCK_SELECT,
+      },
     }),
   ];
   const movement = products
@@ -98,10 +107,13 @@ export async function getAnalytics(start: Date, end: Date) {
         sku: p.sku,
         name: p.name,
         isActive: p.isActive,
-        isBike: p.components.length > 0,
+        type: productClass({
+          category: p.category,
+          components: p.components,
+          usedInBikes: { length: p._count.usedInBikes },
+        }),
         ckd,
         unitsSold: quantity,
-        used: out,
         revenue,
         marginPct: marginPct(revenue - cost, revenue),
         onHand,
@@ -109,11 +121,12 @@ export async function getAnalytics(start: Date, end: Date) {
         category: movementOf(out, daysOfStock),
       };
     })
-    // Leave out what was not sold and is not lying around either: parts that only
-    // go into bikes, and products that are out of stock.
+    // Leave out a bike's parts (the bike stands for them), and what was not sold and
+    // is not lying around either.
     .filter(
       (p) =>
-        p.unitsSold !== 0 || p.revenue !== 0 || (p.isActive && p.used <= 0 && p.onHand > 0)
+        p.type !== null &&
+        (p.unitsSold !== 0 || p.revenue !== 0 || (p.isActive && p.onHand > 0))
     )
     .sort((a, b) => b.revenue - a.revenue);
 
@@ -122,12 +135,10 @@ export async function getAnalytics(start: Date, end: Date) {
     /** Sales that count for no salesman, so that the table adds up to the total. */
     noSalesman: figures(bySalesman.get(null) ?? []),
     topCustomers,
-    sparepartMovement: movement.filter((p) => !p.isBike),
-    bicycleMovement: movement.filter((p) => p.isBike),
+    movement,
     totals: {
       ...figures(sales),
-      // The parts of an unsold CKD bike are counted themselves.
-      deadStockCount: movement.filter((p) => p.category === "DEAD" && !p.ckd && p.onHand > 0).length,
+      deadStockCount: movement.filter((p) => p.category === "DEAD" && p.onHand > 0).length,
     },
   };
 }

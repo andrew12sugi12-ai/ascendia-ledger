@@ -99,7 +99,7 @@ export default async function SuratJalanPrintPage({
           </tr>
         </thead>
         <tbody>
-          {sale.lines.map((line, i) => (
+          {note.lines.map((line, i) => (
             <tr key={line.id} className="border-b">
               <td className="py-1.5 align-top">{i + 1}</td>
               <td className="py-1.5">

@@ -11,17 +11,19 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
   if (!sale) notFound();
   if (!isPosted(sale.status)) redirect(`/sales/${sale.id}`);
 
-  // Returns are counted per product. When a product is on several lines, what came
-  // back is taken off the first line first.
+  // Returns are counted per product and price. When two lines are the same, what
+  // came back is taken off the first one first.
+  const keyOf = (l: { productId: string; unitPrice: { toString(): string } }) =>
+    `${l.productId}|${Number(l.unitPrice)}`;
   const returned = new Map<string, number>();
   for (const l of sale.salesReturns.flatMap((r) => r.lines)) {
-    returned.set(l.productId, (returned.get(l.productId) ?? 0) + Number(l.quantity));
+    returned.set(keyOf(l), (returned.get(keyOf(l)) ?? 0) + Number(l.quantity));
   }
   const lines = sale.lines.map((l) => {
     const sold = Number(l.quantity);
-    const left = returned.get(l.productId) ?? 0;
+    const left = returned.get(keyOf(l)) ?? 0;
     const alreadyReturned = Math.min(sold, left);
-    returned.set(l.productId, left - alreadyReturned);
+    returned.set(keyOf(l), left - alreadyReturned);
     return {
       saleLineId: l.id,
       sku: l.product.sku,
@@ -43,6 +45,7 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
           {dict.returns.againstSale}: {sale.customer.name} · {sale.date.toLocaleDateString("id-ID")}
           {sale.reference ? ` · ${sale.reference}` : ""}
         </p>
+        <p className="max-w-2xl text-sm text-muted-foreground">{dict.returns.recordHelp}</p>
       </div>
       <SalesReturnForm
         saleId={sale.id}

@@ -94,7 +94,7 @@ export default async function SuratJalanFormPage({
           </tr>
         </thead>
         <tbody>
-          {sale.lines.map((line, i) => (
+          {note.lines.map((line, i) => (
             <tr key={line.id}>
               <td>{i + 1}</td>
               <td>

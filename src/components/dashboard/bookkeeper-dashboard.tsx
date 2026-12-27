@@ -14,6 +14,10 @@ import {
 import { getDueDepreciation } from "@/server/services/fixed-assets.service";
 import { listLatestEntries } from "@/server/services/journal.service";
 import { getLockedDay } from "@/server/services/period.service";
+import { listExpectedOrders } from "@/server/services/purchase-orders.service";
+import { countWithoutInvoice } from "@/server/services/purchases.service";
+import { listOpenExpenses } from "@/server/services/recurring-expenses.service";
+import { ArrivedPanel } from "@/components/dashboard/arrived-panel";
 import { ColumnChart } from "@/components/dashboard/column-chart";
 import {
   DashboardHeader,
@@ -34,7 +38,7 @@ export async function BookkeeperDashboard({ dict, locale }: { dict: Dict; locale
   const dateLocale = locale === "id" ? "id-ID" : "en-GB";
   const now = new Date();
 
-  const [queue, giros, depreciation, receivables, payables, loans, cash, checks, lockedDay, entries] =
+  const [queue, giros, depreciation, receivables, payables, loans, cash, checks, lockedDay, entries, expected, repeating, noInvoice] =
     await Promise.all([
       getApprovalQueue(now),
       getPendingGiros(now),
@@ -46,10 +50,15 @@ export async function BookkeeperDashboard({ dict, locale }: { dict: Dict; locale
       getLedgerChecks(),
       getLockedDay(),
       listLatestEntries(6),
+      listExpectedOrders(),
+      listOpenExpenses(),
+      countWithoutInvoice(),
     ]);
 
   // ── To process: only what is actually waiting
   const dueGiros = giros.filter((g) => g.days <= 0);
+  const dueExpenses = repeating.filter((e) => e.isDue);
+  const lateOrders = expected.filter((o) => o.late);
   const depreciationTotal = depreciation.reduce((s, d) => s + d.amount, 0);
   const todo: Row[] = [
     {
@@ -91,11 +100,43 @@ export async function BookkeeperDashboard({ dict, locale }: { dict: Dict; locale
       href: "/assets",
     },
     {
+      key: "recurring",
+      n: dueExpenses.length,
+      title: t.recurring,
+      sub: fill(t.recurringWhy, { amount: rp(dueExpenses.reduce((s, e) => s + e.amount, 0)) }),
+      value: fill(t.nExpenses, { n: dueExpenses.length }),
+      href: "/expenses",
+    },
+    {
+      key: "noInvoice",
+      n: noInvoice,
+      title: t.noInvoice,
+      sub: t.noInvoiceWhy,
+      value: fill(t.nPurchases, { n: noInvoice }),
+      href: "/purchases",
+    },
+    {
       key: "discrepancies",
       n: checks.discrepancies,
       title: t.discrepancies,
       sub: t.discrepanciesWhy,
       value: fill(t.nPurchases, { n: checks.discrepancies }),
+      href: "/purchases",
+    },
+    {
+      key: "returnsDiffer",
+      n: checks.returnsDiffer,
+      title: t.returnsDiffer,
+      sub: t.returnsDifferWhy,
+      value: fill(t.nReturns, { n: checks.returnsDiffer }),
+      href: "/returns",
+    },
+    {
+      key: "lateOrders",
+      n: lateOrders.length,
+      title: t.lateOrders,
+      sub: t.lateOrdersWhy,
+      value: fill(t.nSupplierOrders, { n: lateOrders.length }),
       href: "/purchases",
     },
   ].filter((r) => r.n > 0);
@@ -191,13 +232,19 @@ export async function BookkeeperDashboard({ dict, locale }: { dict: Dict; locale
     <div className="space-y-6">
       <DashboardHeader title={t.title} subtitle={t.subtitle} />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
         <Panel title={t.todoTitle} hint={t.todoHint}>
           {todo.length > 0 ? <RowList rows={todo} /> : <Empty done>{t.todoDone}</Empty>}
         </Panel>
         <Panel title={t.checksTitle} hint={t.checksHint}>
           <StatusList items={health} />
         </Panel>
+        <ArrivedPanel
+          dict={dict}
+          locale={locale}
+          action={{ href: "/purchases", label: dict.arrivedPanel.all }}
+          className="lg:col-span-2 xl:col-span-1"
+        />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">

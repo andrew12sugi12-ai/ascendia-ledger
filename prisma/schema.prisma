@@ -234,6 +234,7 @@ model Account {
   fixedAssetsAsAccum   FixedAsset[] @relation("FixedAssetAccumAccount")
   fixedAssetsAsExpense FixedAsset[] @relation("FixedAssetExpenseAccount")
   bankStatements       BankStatement[]
+  recurringExpenses    RecurringExpense[]
 
   @@index([type])
 }
@@ -265,6 +266,7 @@ model JournalEntry {
   loanEvent         LoanEvent?         @relation("LoanEventJournal")
   assemblyOrder     AssemblyOrder?     @relation("AssemblyJournal")
   bankMatches       BankMatchEntry[]
+  recurringExpense RecurringExpenseMonth?
 
   @@index([date])
 }
@@ -313,6 +315,9 @@ model Product {
   purchaseLines    PurchaseLine[]
   saleLines        SaleLine[]
   salesReturnLines SalesReturnLine[]
+
+  deliveryNoteLines  DeliveryNoteLine[]
+  purchaseOrderLines PurchaseOrderLine[]
 
   // Bill of materials: a finished bike is assembled from component products.
   components  ProductComponent[] @relation("BikeComponents")   // if this is a bike: its parts
@@ -395,6 +400,7 @@ model Supplier {
 
   purchases Purchase[]
   payments  Payment[]
+  purchaseOrders PurchaseOrder[]
 }
 
 // Sales rep (salesman) who owns a set of toko relationships. Promoted from a
@@ -480,6 +486,10 @@ model Payment {
   attachmentType String?
   reference      String?
   memo           String?
+  // A deposit paid to a supplier for goods on order. It settles the bills of that
+  // order first, and no other bill while the order is open.
+  purchaseOrderId     String?
+  purchaseOrder       PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
   journalEntryId String       @unique
   journalEntry   JournalEntry @relation("PaymentJournal", fields: [journalEntryId], references: [id])
   createdById    String
@@ -489,6 +499,7 @@ model Payment {
   @@index([supplierId])
   @@index([date])
   @@index([giroStatus])
+  @@index([purchaseOrderId])
 }
 
 model Purchase {
@@ -516,11 +527,54 @@ model Purchase {
   // admin should review (short/over delivery). Set at goods-receipt.
   receiptDiscrepancy Boolean @default(false)
 
+  // The order these goods came from. What has arrived of an order is added up
+  // from its purchases.
+  purchaseOrderId String?
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+
   lines PurchaseLine[]
   landedCosts LandedCost[]
 
   @@index([supplierId])
   @@index([date])
+  @@index([purchaseOrderId])
+}
+
+// Goods ordered from a supplier. An order posts nothing: stock and books follow
+// when the goods arrive and are recorded as a purchase. It is open until all of
+// it has arrived, or until somebody closes it because the rest won't come.
+model PurchaseOrder {
+  id           String    @id @default(cuid())
+  number       String    @unique // PO-0001
+  supplierId   String
+  supplier     Supplier  @relation(fields: [supplierId], references: [id])
+  date         DateTime
+  expectedDate DateTime? // when the goods should be in the warehouse
+  portDate     DateTime? // when the shipment that is on its way reached the port
+  portNotedAt  DateTime? // an arrival in the warehouse after this ends that shipment
+  notes        String?
+  closedAt     DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  lines     PurchaseOrderLine[]
+  purchases Purchase[]
+  deposits  Payment[]
+
+  @@index([supplierId])
+}
+
+model PurchaseOrderLine {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+  quantity        Decimal       @db.Decimal(18, 3)
+  unitCost        Decimal       @db.Decimal(18, 2)
+
+  @@unique([purchaseOrderId, productId])
+  @@index([productId])
 }
 
 // An import-cost entry (PIB) recorded against a purchase: the FOB->CIF->Nilai
@@ -620,7 +674,7 @@ model Employee {
   id          String   @id @default(cuid())
   name        String
   position    String?
-  baseSalary  Decimal  @db.Decimal(18, 2) @default(0)
+  baseSalary  Decimal  @default(0) @db.Decimal(18, 2)
   active      Boolean  @default(true)
   npwp        String?
   notes       String?
@@ -670,13 +724,13 @@ model PayrollItem {
   employeeName String // snapshot (survives employee edits/deletes)
   position     String?
 
-  grossSalary    Decimal @db.Decimal(18, 2) @default(0)
-  allowances     Decimal @db.Decimal(18, 2) @default(0)
-  bonus          Decimal @db.Decimal(18, 2) @default(0) // THR / bonus (earnings)
-  deductionBpjs  Decimal @db.Decimal(18, 2) @default(0)
-  deductionPph21 Decimal @db.Decimal(18, 2) @default(0)
-  deductionOther Decimal @db.Decimal(18, 2) @default(0)
-  netPay         Decimal @db.Decimal(18, 2) @default(0)
+  grossSalary    Decimal @default(0) @db.Decimal(18, 2)
+  allowances     Decimal @default(0) @db.Decimal(18, 2)
+  bonus          Decimal @default(0) @db.Decimal(18, 2) // THR / bonus (earnings)
+  deductionBpjs  Decimal @default(0) @db.Decimal(18, 2)
+  deductionPph21 Decimal @default(0) @db.Decimal(18, 2)
+  deductionOther Decimal @default(0) @db.Decimal(18, 2)
+  netPay         Decimal @default(0) @db.Decimal(18, 2)
 
   @@index([payrollRunId])
   @@index([employeeId])
@@ -692,7 +746,7 @@ model FixedAsset {
   reference       String? // asset tag / serial
   acquisitionDate DateTime
   acquisitionCost Decimal  @db.Decimal(18, 2)
-  salvageValue    Decimal  @db.Decimal(18, 2) @default(0) // residual / nilai sisa
+  salvageValue     Decimal            @default(0) @db.Decimal(18, 2) // residual / nilai sisa
   usefulLifeMonths Int
   method          DepreciationMethod @default(STRAIGHT_LINE)
 
@@ -771,7 +825,7 @@ model LoanEvent {
   loan    Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
   type    LoanEventType
   date    DateTime
-  amount  Decimal  @db.Decimal(18, 2) @default(0) // cash/principal moved; 0 for rate change
+  amount  Decimal       @default(0) @db.Decimal(18, 2) // cash/principal moved; 0 for rate change
   newRate Decimal? @db.Decimal(9, 6) // for RATE_CHANGE: the new annual rate (fraction)
   note    String?
 
@@ -878,9 +932,29 @@ model DeliveryNote {
   notes       String?
   createdById String
   createdAt   DateTime           @default(now())
+  // Photo of the surat jalan the toko signed, stored on the server disk.
+  proofPath   String?
+  proofName   String?
+  proofType   String?
+
+  lines DeliveryNoteLine[]
 
   @@index([saleId])
   @@index([date])
+}
+
+// What went along on one trip. It points at the product and not at the sale's
+// line: changing prices on a sale writes its lines anew.
+model DeliveryNoteLine {
+  id             String       @id @default(cuid())
+  deliveryNoteId String
+  deliveryNote   DeliveryNote @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product      @relation(fields: [productId], references: [id])
+  quantity       Decimal      @db.Decimal(18, 3)
+
+  @@unique([deliveryNoteId, productId])
+  @@index([productId])
 }
 
 enum DeliveryNoteStatus {
@@ -925,19 +999,20 @@ model SalesReturn {
   // Output VAT reversed on this return (0 unless the original sale had PPN).
   ppnAmount     Decimal  @default(0) @db.Decimal(18, 2)
   totalCOGS     Decimal  @db.Decimal(18, 2) // inventory restored
-  restock       Boolean  @default(true)     // false = scrap to damaged goods
+  restock       Boolean  @default(true)     // false = nothing went back into stock
   // true when the original sale was on credit, so the return reduces AR.
   settledToAR   Boolean  @default(false)
-  revenueJournalEntryId String       @unique
-  revenueJournalEntry   JournalEntry @relation("ReturnRevenueJournal", fields: [revenueJournalEntryId], references: [id])
+  // Empty until the warehouse has the goods. Until then the amounts are 0 and
+  // nothing may count this return (RETURN_POSTED in sale-status.ts).
+  revenueJournalEntryId String?       @unique
+  revenueJournalEntry   JournalEntry? @relation("ReturnRevenueJournal", fields: [revenueJournalEntryId], references: [id], onDelete: Restrict)
   cogsJournalEntryId    String?      @unique
   cogsJournalEntry      JournalEntry? @relation("ReturnCOGSJournal", fields: [cogsJournalEntryId], references: [id])
   createdById   String
   createdAt     DateTime @default(now())
 
-  // Warehouse goods-back confirmation (retur diterima). Stock/accounting already
-  // posted when the return was recorded; this is the physical check-in of the
-  // goods coming off the truck, with a discrepancy flag for admin review.
+  // When the warehouse counted the goods. That count is what gets booked. Returns
+  // from before 2027 were booked first, and only checked in here.
   receivedAt         DateTime?
   receivedById       String?
   receiptNote        String?
@@ -961,8 +1036,12 @@ model SalesReturnLine {
   unitCost       Decimal     @db.Decimal(18, 2)
   lineTotal      Decimal     @db.Decimal(18, 2)
   lineCOGS       Decimal     @db.Decimal(18, 2)
+  // What the accountant wrote down; `quantity` becomes what really came back.
+  announcedQty   Decimal?    @db.Decimal(18, 3)
   // Qty the warehouse actually counted back in. Null until the return is received.
   receivedQty    Decimal?    @db.Decimal(18, 3)
+  // Of `quantity`, what can't be sold anymore and so didn't go back into stock.
+  damagedQty     Decimal     @default(0) @db.Decimal(18, 3)
 
   @@index([productId])
 }
@@ -1162,4 +1241,39 @@ model BankMatchEntry {
 
   @@id([matchId, journalEntryId])
   @@index([journalEntryId])
+}
+
+// An expense that comes back every month, such as rent. It waits for somebody to
+// confirm it each month and only then becomes an expense in the books.
+model RecurringExpense {
+  id          String          @id @default(cuid())
+  description String
+  category    ExpenseCategory
+  amount      Decimal         @db.Decimal(18, 2)
+  accountId   String
+  account     Account         @relation(fields: [accountId], references: [id])
+  // 31 means the last day of a shorter month.
+  dayOfMonth  Int
+  // The first day of the first month it is due in.
+  startMonth  DateTime
+  isActive    Boolean         @default(true)
+  createdById String
+  createdAt   DateTime        @default(now())
+
+  months RecurringExpenseMonth[]
+}
+
+// A month that was dealt with: paid (it has a journal entry) or skipped. Deleting
+// the expense removes this too, so the month waits for confirmation again.
+model RecurringExpenseMonth {
+  id                 String           @id @default(cuid())
+  recurringExpenseId String
+  recurringExpense   RecurringExpense @relation(fields: [recurringExpenseId], references: [id], onDelete: Cascade)
+  month              DateTime
+  journalEntryId     String?          @unique
+  journalEntry       JournalEntry?    @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  createdById        String
+  createdAt          DateTime         @default(now())
+
+  @@unique([recurringExpenseId, month])
 }

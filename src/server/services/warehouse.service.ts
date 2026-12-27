@@ -1,5 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { DeliveryNoteStatus, SaleStatus, type Prisma } from "@/generated/prisma";
+import {
+  DeliveryNoteStatus,
+  SaleStatus,
+  type Prisma,
+} from "@/generated/prisma";
+import { arrivalsByDay } from "@/lib/arrivals";
+import { DAY_MS } from "@/lib/dashboard-math";
+import { deliveryProgress, fullyDelivered } from "@/lib/delivery";
 import { businessToday } from "@/lib/report-dates";
 import { isCkd, sellableUnits, STOCK_SELECT } from "@/lib/stock";
 import { UserError } from "@/server/errors";
@@ -16,35 +23,119 @@ const LINES_WITH_PRODUCT = {
 type Count = { lineId: string; receivedQty: number };
 
 /** What was counted per line. A line nobody touched was complete. */
-function countLines(lines: { id: string; quantity: Prisma.Decimal }[], counts: Count[]) {
+function countLines(
+  lines: { id: string; quantity: Prisma.Decimal }[],
+  counts: Count[],
+) {
   const byId = new Map(counts.map((c) => [c.lineId, c.receivedQty]));
   const counted = lines.map((l) => ({
     id: l.id,
     receivedQty: byId.get(l.id) ?? Number(l.quantity),
     ordered: Number(l.quantity),
   }));
-  return { counted, discrepancy: counted.some((c) => c.receivedQty !== c.ordered) };
+  return {
+    counted,
+    discrepancy: counted.some((c) => c.receivedQty !== c.ordered),
+  };
 }
 
 function assertNotReceived(receivedAt: Date | null) {
   if (!receivedAt) return;
   throw new UserError(
     "This was already checked in. Reload the page.",
-    "Barang ini sudah dicatat diterima. Muat ulang halaman."
+    "Barang ini sudah dicatat diterima. Muat ulang halaman.",
   );
 }
 
 // ── Receiving ──────────────────────────────────────────────────────────────
-// The purchase's stock + accounting already posted when it was entered. These
-// functions only record the physical goods-in confirmation by the warehouse.
+// For goods the accountant entered as bought: their stock and accounting are posted
+// already, so this only records that the warehouse counted them. Goods of an order
+// are booked when they arrive (receiveOrder in purchases.service).
 
 export async function listReceiving() {
   return prisma.purchase.findMany({
     // What still has to be checked in comes first, then the latest arrivals.
-    orderBy: [{ receivedAt: { sort: "desc", nulls: "first" } }, { date: "desc" }],
+    orderBy: [
+      { receivedAt: { sort: "desc", nulls: "first" } },
+      { date: "desc" },
+    ],
     take: 200,
-    include: { supplier: { select: { name: true } }, lines: LINES_WITH_PRODUCT },
+    include: {
+      supplier: { select: { name: true } },
+      purchaseOrder: { select: { number: true } },
+      lines: LINES_WITH_PRODUCT,
+    },
   });
+}
+
+/** Bought and returned products the warehouse counted in during the last `days` days, today included. */
+export async function listRecentArrivals(days: number) {
+  // The day in Jakarta starts 7 hours before the same day in UTC.
+  const start = new Date(
+    businessToday().getTime() - (days - 1) * DAY_MS - 7 * 3_600_000,
+  );
+  const [purchases, returns] = await Promise.all([
+    prisma.purchase.findMany({
+      where: { receivedAt: { gte: start } },
+      select: {
+        receivedAt: true,
+        supplier: { select: { name: true } },
+        lines: {
+          select: {
+            productId: true,
+            quantity: true,
+            receivedQty: true,
+            product: { select: { sku: true, name: true } },
+          },
+        },
+      },
+    }),
+    prisma.salesReturn.findMany({
+      where: { receivedAt: { gte: start } },
+      select: {
+        receivedAt: true,
+        restock: true,
+        customer: { select: { name: true } },
+        lines: {
+          select: {
+            productId: true,
+            quantity: true,
+            receivedQty: true,
+            damagedQty: true,
+            product: { select: { sku: true, name: true } },
+          },
+        },
+      },
+    }),
+  ]);
+  const units = (l: {
+    quantity: Prisma.Decimal;
+    receivedQty: Prisma.Decimal | null;
+  }) => Number(l.receivedQty ?? l.quantity);
+  return arrivalsByDay([
+    ...purchases.flatMap((p) =>
+      p.lines.map((l) => ({
+        kind: "purchase" as const,
+        productId: l.productId,
+        ...l.product,
+        from: p.supplier.name,
+        units: units(l),
+        damaged: 0,
+        receivedAt: p.receivedAt!,
+      })),
+    ),
+    ...returns.flatMap((r) =>
+      r.lines.map((l) => ({
+        kind: "return" as const,
+        productId: l.productId,
+        ...l.product,
+        from: r.customer.name,
+        units: units(l),
+        damaged: r.restock ? Number(l.damagedQty) : units(l),
+        receivedAt: r.receivedAt!,
+      })),
+    ),
+  ]);
 }
 
 // Goods-receipt. The warehouse counts what physically arrived against each
@@ -55,7 +146,7 @@ export async function markPurchaseReceived(
   purchaseId: string,
   userId: string,
   counts: Count[],
-  note?: string
+  note?: string,
 ) {
   await prisma.$transaction(async (tx) => {
     await lockRow(tx, "Purchase", purchaseId);
@@ -86,27 +177,46 @@ export async function markPurchaseReceived(
         discrepancy,
       },
       userId,
-      tx
+      tx,
     );
   });
 }
 
 // ── Deliveries / Surat Jalan ────────────────────────────────────────────────
 // A surat jalan is a logistics document only — no stock, no accounting. It is
-// raised against an APPROVED sale and, once handed over, flips the sale to
-// DELIVERED.
+// raised against an APPROVED sale, for all of it or for the part that goes along
+// on this trip. Once everything was handed over, the sale turns DELIVERED.
 
 const NOT_CANCELLED = { status: { not: DeliveryNoteStatus.CANCELLED } };
 
+/** Approved orders of which something still has to arrive, the oldest first. */
 export async function listPendingDeliveries() {
-  return prisma.sale.findMany({
+  const sales = await prisma.sale.findMany({
     where: { status: SaleStatus.APPROVED },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
     include: {
       customer: { select: { name: true } },
       lines: LINES_WITH_PRODUCT,
-      deliveryNotes: { where: NOT_CANCELLED },
+      deliveryNotes: {
+        where: NOT_CANCELLED,
+        orderBy: { createdAt: "asc" },
+        include: { lines: LINES_WITH_PRODUCT },
+      },
     },
+  });
+  return sales.map((sale) => {
+    const products = new Map(sale.lines.map((l) => [l.productId, l.product]));
+    return {
+      id: sale.id,
+      date: sale.date,
+      reference: sale.reference,
+      customer: sale.customer.name,
+      notes: sale.deliveryNotes,
+      goods: deliveryProgress(sale.lines, sale.deliveryNotes).map((g) => ({
+        ...g,
+        ...products.get(g.productId)!,
+      })),
+    };
   });
 }
 
@@ -114,34 +224,68 @@ export async function listPendingDeliveries() {
 export async function listSentDeliveries(take: number) {
   return prisma.deliveryNote.findMany({
     where: { status: DeliveryNoteStatus.DELIVERED },
-    orderBy: [{ deliveredAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+    orderBy: [
+      { deliveredAt: { sort: "desc", nulls: "last" } },
+      { createdAt: "desc" },
+    ],
     take,
-    include: { sale: { include: { customer: { select: { name: true } } } } },
+    include: {
+      lines: LINES_WITH_PRODUCT,
+      sale: {
+        select: { reference: true, customer: { select: { name: true } } },
+      },
+    },
   });
 }
+
+type Goods = { productId: string; quantity: number }[];
 
 export async function createDeliveryNote(
   saleId: string,
   userId: string,
-  opts: { driver?: string; vehicle?: string; notes?: string }
+  /** Without `lines` everything that is left goes along. */
+  opts: { driver?: string; vehicle?: string; notes?: string; lines?: Goods },
 ) {
   return prisma.$transaction(async (tx) => {
     await lockRow(tx, "Sale", saleId);
     const sale = await tx.sale.findUniqueOrThrow({
       where: { id: saleId },
-      include: { customer: { select: { name: true } }, deliveryNotes: { where: NOT_CANCELLED } },
+      include: {
+        customer: { select: { name: true } },
+        lines: LINES_WITH_PRODUCT,
+        deliveryNotes: { where: NOT_CANCELLED, include: { lines: true } },
+      },
     });
-    if (sale.deliveryNotes.length > 0) {
-      const { number } = sale.deliveryNotes[0];
-      throw new UserError(
-        `Surat jalan ${number} already exists for this order. Reload the page.`,
-        `Order ini sudah punya surat jalan ${number}. Muat ulang halaman.`
-      );
-    }
     if (sale.status !== SaleStatus.APPROVED) {
       throw new UserError(
         "Only an approved order can get a surat jalan.",
-        "Hanya order yang sudah disetujui yang bisa dibuatkan surat jalan."
+        "Hanya order yang sudah disetujui yang bisa dibuatkan surat jalan.",
+      );
+    }
+    const goods = deliveryProgress(sale.lines, sale.deliveryNotes);
+    const wanted = new Map(
+      (
+        opts.lines ??
+        goods.map((g) => ({ productId: g.productId, quantity: g.left }))
+      ).map((l) => [l.productId, Number(l.quantity)]),
+    );
+    const lines = goods.flatMap(({ productId, left }) => {
+      const quantity = wanted.get(productId) ?? 0;
+      if (quantity > left) {
+        const { name } = sale.lines.find(
+          (l) => l.productId === productId,
+        )!.product;
+        throw new UserError(
+          `${name}: only ${left} still has to be sent. Reload the page.`,
+          `${name}: yang belum dikirim tinggal ${left}. Muat ulang halaman.`,
+        );
+      }
+      return quantity > 0 ? [{ productId, quantity }] : [];
+    });
+    if (lines.length === 0) {
+      throw new UserError(
+        "Fill in how many go along on this trip.",
+        "Isi jumlah barang yang dikirim kali ini.",
       );
     }
     const number = await nextNumber(tx, "DeliveryNote", "SJ-");
@@ -155,13 +299,14 @@ export async function createDeliveryNote(
         vehicle: opts.vehicle?.trim() || null,
         notes: opts.notes?.trim() || null,
         createdById: userId,
+        lines: { create: lines },
       },
     });
     await logAudit(
       "CREATE_SURAT_JALAN",
       { number, saleId, customer: sale.customer.name },
       userId,
-      tx
+      tx,
     );
     return note;
   });
@@ -176,7 +321,15 @@ async function lockDeliveryNote(tx: Tx, id: string) {
   await lockRow(tx, "Sale", saleId);
   return tx.deliveryNote.findUniqueOrThrow({
     where: { id },
-    include: { sale: { include: { customer: { select: { name: true } } } } },
+    include: {
+      sale: {
+        include: {
+          customer: { select: { name: true } },
+          lines: true,
+          deliveryNotes: { where: NOT_CANCELLED, include: { lines: true } },
+        },
+      },
+    },
   });
 }
 
@@ -186,7 +339,7 @@ export async function markDelivered(deliveryNoteId: string, userId: string) {
     if (note.status !== DeliveryNoteStatus.DRAFT) {
       throw new UserError(
         "This surat jalan was already delivered or cancelled. Reload the page.",
-        "Surat jalan ini sudah terkirim atau dibatalkan. Muat ulang halaman."
+        "Surat jalan ini sudah terkirim atau dibatalkan. Muat ulang halaman.",
       );
     }
     const now = new Date();
@@ -194,15 +347,25 @@ export async function markDelivered(deliveryNoteId: string, userId: string) {
       where: { id: deliveryNoteId },
       data: { status: DeliveryNoteStatus.DELIVERED, deliveredAt: now },
     });
-    await tx.sale.update({
-      where: { id: note.saleId },
-      data: { status: SaleStatus.DELIVERED, deliveredAt: now },
-    });
+    // The order is done with the last trip.
+    const notes = note.sale.deliveryNotes.map((n) =>
+      n.id === note.id ? { ...n, status: DeliveryNoteStatus.DELIVERED } : n,
+    );
+    if (fullyDelivered(deliveryProgress(note.sale.lines, notes))) {
+      await tx.sale.update({
+        where: { id: note.saleId },
+        data: { status: SaleStatus.DELIVERED, deliveredAt: now },
+      });
+    }
     await logAudit(
       "DELIVER_SURAT_JALAN",
-      { number: note.number, saleId: note.saleId, customer: note.sale.customer.name },
+      {
+        number: note.number,
+        saleId: note.saleId,
+        customer: note.sale.customer.name,
+      },
       userId,
-      tx
+      tx,
     );
   });
 }
@@ -211,13 +374,16 @@ export async function markDelivered(deliveryNoteId: string, userId: string) {
  * Cancel a surat jalan that was made by mistake, or marked delivered by mistake.
  * The order goes back to "approved, still to be sent". No stock or money moves.
  */
-export async function cancelDeliveryNote(deliveryNoteId: string, userId: string) {
+export async function cancelDeliveryNote(
+  deliveryNoteId: string,
+  userId: string,
+) {
   await prisma.$transaction(async (tx) => {
     const note = await lockDeliveryNote(tx, deliveryNoteId);
     if (note.status === DeliveryNoteStatus.CANCELLED) {
       throw new UserError(
         "This surat jalan was already cancelled.",
-        "Surat jalan ini sudah dibatalkan."
+        "Surat jalan ini sudah dibatalkan.",
       );
     }
     await tx.deliveryNote.update({
@@ -239,7 +405,51 @@ export async function cancelDeliveryNote(deliveryNoteId: string, userId: string)
         wasDelivered: note.status === DeliveryNoteStatus.DELIVERED,
       },
       userId,
-      tx
+      tx,
+    );
+  });
+}
+
+/**
+ * Part of an order was delivered and the rest is not going to be. The order leaves
+ * the list of orders to send; the invoice stays as it is until a return is recorded.
+ */
+export async function closeDelivery(saleId: string, userId: string) {
+  await prisma.$transaction(async (tx) => {
+    await lockRow(tx, "Sale", saleId);
+    const sale = await tx.sale.findUniqueOrThrow({
+      where: { id: saleId },
+      include: {
+        customer: { select: { name: true } },
+        lines: true,
+        deliveryNotes: { where: NOT_CANCELLED, include: { lines: true } },
+      },
+    });
+    const goods = deliveryProgress(sale.lines, sale.deliveryNotes);
+    if (
+      sale.status !== SaleStatus.APPROVED ||
+      goods.some((g) => g.onTheWay > 0) ||
+      !goods.some((g) => g.delivered > 0)
+    ) {
+      throw new UserError(
+        "This is only possible when part of the order arrived and nothing is on its way. Reload the page.",
+        "Ini hanya bisa kalau sebagian order sudah terkirim dan tidak ada yang sedang di jalan. Muat ulang halaman.",
+      );
+    }
+    await tx.sale.update({
+      where: { id: saleId },
+      data: { status: SaleStatus.DELIVERED, deliveredAt: new Date() },
+    });
+    await logAudit(
+      "CLOSE_DELIVERY",
+      {
+        saleId,
+        customer: sale.customer.name,
+        reference: sale.reference,
+        notSent: goods.reduce((sum, g) => sum + g.left, 0),
+      },
+      userId,
+      tx,
     );
   });
 }
@@ -247,19 +457,29 @@ export async function cancelDeliveryNote(deliveryNoteId: string, userId: string)
 export async function getDeliveryNoteForPrint(id: string) {
   return prisma.deliveryNote.findUnique({
     where: { id },
-    include: { sale: { include: { customer: true, lines: LINES_WITH_PRODUCT } } },
+    include: {
+      lines: LINES_WITH_PRODUCT,
+      sale: { include: { customer: true } },
+    },
   });
 }
 
 // ── Returns received (retur diterima) ───────────────────────────────────────
-// Goods coming back from a toko. The return's stock + accounting already posted
-// when it was recorded; this is the physical check-in with a discrepancy flag.
+// Goods coming back from a toko are booked when they arrive (receiveSalesReturn in
+// sales-return.service). Older returns were booked first; markReturnReceived only
+// records that the warehouse counted those.
 
 export async function listReturnsForWarehouse() {
   return prisma.salesReturn.findMany({
-    orderBy: [{ receivedAt: { sort: "desc", nulls: "first" } }, { date: "desc" }],
+    orderBy: [
+      { receivedAt: { sort: "desc", nulls: "first" } },
+      { date: "desc" },
+    ],
     take: 200,
-    include: { customer: { select: { name: true } }, lines: LINES_WITH_PRODUCT },
+    include: {
+      customer: { select: { name: true } },
+      lines: LINES_WITH_PRODUCT,
+    },
   });
 }
 
@@ -267,7 +487,7 @@ export async function markReturnReceived(
   returnId: string,
   userId: string,
   counts: Count[],
-  note?: string
+  note?: string,
 ) {
   await prisma.$transaction(async (tx) => {
     await lockRow(tx, "SalesReturn", returnId);
@@ -276,6 +496,12 @@ export async function markReturnReceived(
       include: { lines: true, customer: { select: { name: true } } },
     });
     assertNotReceived(ret.receivedAt);
+    if (!ret.revenueJournalEntryId) {
+      throw new UserError(
+        "Reload the page and try again.",
+        "Muat ulang halaman lalu coba lagi.",
+      );
+    }
     const { counted, discrepancy } = countLines(ret.lines, counts);
     for (const { id, receivedQty } of counted) {
       await tx.salesReturnLine.update({ where: { id }, data: { receivedQty } });
@@ -291,9 +517,14 @@ export async function markReturnReceived(
     });
     await logAudit(
       "RECEIVE_RETURN",
-      { returnId, number: ret.number, customer: ret.customer.name, discrepancy },
+      {
+        returnId,
+        number: ret.number,
+        customer: ret.customer.name,
+        discrepancy,
+      },
       userId,
-      tx
+      tx,
     );
   });
 }

@@ -45,3 +45,14 @@ export function isBicycleItem(p: ScopeProduct): boolean {
 export function isSparepartItem(p: ScopeProduct): boolean {
   return !isBicycleItem(p);
 }
+
+export const PRODUCT_CLASSES = ["BICYCLE", "SPAREPART", "PACKAGING"] as const;
+export type ProductClass = (typeof PRODUCT_CLASSES)[number];
+
+/** The table a product is listed in. Null for a bike's part: the bike stands for it. */
+export function productClass(p: ScopeProduct): ProductClass | null {
+  if (isPackagingItem(p)) return "PACKAGING";
+  if (isAssembledBike(p) || p.category === "BICYCLE") return "BICYCLE";
+  if (isBikeComponent(p) || p.category === "COMPONENT") return null;
+  return "SPAREPART";
+}

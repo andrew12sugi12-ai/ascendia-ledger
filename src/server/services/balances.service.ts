@@ -8,7 +8,8 @@ import {
 } from "@/generated/prisma";
 import { allocateOldestFirst, dayDiff } from "@/lib/dashboard-math";
 import { invoiceDueDate, isPastDue } from "@/lib/due";
-import { POSTED } from "@/server/sale-status";
+import { arrivals, isExpected, orderStatus, settleDeposit } from "@/lib/purchase-order";
+import { POSTED, RETURN_POSTED } from "@/server/sale-status";
 import { listNetSales, soldByProduct } from "@/server/services/net-sales.service";
 import { openingMemo } from "@/server/services/opening-balance.service";
 import { POSTING_ACCOUNTS } from "@/server/services/posting-accounts";
@@ -129,7 +130,7 @@ export async function loadCustomerAccounts(customer: Prisma.CustomerWhereInput =
     bouncedAfter(customer, asOf),
     prisma.salesReturn.groupBy({
       by: ["customerId"],
-      where: { settledToAR: true, customer, date },
+      where: { ...RETURN_POSTED, settledToAR: true, customer, date },
       _sum: { totalAmount: true, ppnAmount: true },
     }),
     prisma.customerRebate.groupBy({
@@ -173,10 +174,36 @@ export async function loadCustomerAccounts(customer: Prisma.CustomerWhereInput =
 
 export type CustomerAccount = Awaited<ReturnType<typeof loadCustomerAccounts>>[number];
 
-/** Suppliers and what we owe them: today, or as it stood at the end of a past day. */
+/** Deposits for goods on order, with what had arrived and was closed by `asOf`. */
+async function loadDeposits(supplier: Prisma.SupplierWhereInput, asOf?: Date) {
+  const date = { lte: asOf };
+  const orders = await prisma.purchaseOrder.findMany({
+    where: { supplier, deposits: { some: { date } } },
+    include: {
+      lines: true,
+      deposits: { where: { date }, select: { amount: true } },
+      purchases: { where: { date }, select: { id: true, lines: true } },
+    },
+  });
+  return orders.map((o) => {
+    const closed = o.closedAt !== null && (!asOf || o.closedAt <= asOf);
+    return {
+      supplierId: o.supplierId,
+      amount: cents(o.deposits.reduce((s, d) => s + Number(d.amount), 0)),
+      bills: new Set(o.purchases.map((p) => p.id)),
+      waiting: isExpected(orderStatus(arrivals(o.lines, o.purchases), closed)),
+    };
+  });
+}
+
+/**
+ * Suppliers and what we owe them: today, or as it stood at the end of a past day.
+ * A deposit comes off the bills of its own order. While goods are still to come, the
+ * part of it that isn't used is `held`: it pays no other bill.
+ */
 export async function loadSupplierAccounts(supplier: Prisma.SupplierWhereInput = {}, asOf?: Date) {
   const date = { lte: asOf };
-  const [suppliers, purchases, payments] = await Promise.all([
+  const [suppliers, purchases, payments, deposits] = await Promise.all([
     prisma.supplier.findMany({ where: supplier, orderBy: { name: "asc" } }),
     prisma.purchase.findMany({
       where: { ...CREDIT_PURCHASE, supplier, date },
@@ -192,9 +219,10 @@ export async function loadSupplierAccounts(supplier: Prisma.SupplierWhereInput =
     }),
     prisma.payment.groupBy({
       by: ["supplierId"],
-      where: { type: PaymentType.SUPPLIER_PAYMENT, supplier, date },
+      where: { type: PaymentType.SUPPLIER_PAYMENT, purchaseOrderId: null, supplier, date },
       _sum: { amount: true },
     }),
+    loadDeposits(supplier, asOf),
   ]);
   const notYetOpened = await openedAfter(
     suppliers.map((s) => s.name),
@@ -205,6 +233,7 @@ export async function loadSupplierAccounts(supplier: Prisma.SupplierWhereInput =
     ...s,
     debits: notYetOpened.has(s.name) ? [] : openingDebit(Number(s.openingBalance)),
     credit: 0,
+    held: 0,
   }));
   const byId = new Map(accounts.map((a) => [a.id, a]));
   for (const p of purchases) {
@@ -221,8 +250,24 @@ export async function loadSupplierAccounts(supplier: Prisma.SupplierWhereInput =
     const account = p.supplierId ? byId.get(p.supplierId) : undefined;
     if (account) account.credit += Number(p._sum.amount ?? 0);
   }
+  for (const d of deposits) {
+    const account = byId.get(d.supplierId);
+    if (!account) continue;
+    const own = account.debits.filter((bill) => bill.id && d.bills.has(bill.id));
+    const { bills, held, extra } = settleDeposit(d.amount, own, d.waiting);
+    const left = new Map(bills.map((bill) => [bill.id, bill]));
+    account.debits = account.debits.map((bill) => left.get(bill.id) ?? bill);
+    account.held = cents(account.held + held);
+    account.credit = cents(account.credit + extra);
+  }
   return accounts;
 }
+
+export type SupplierAccount = Awaited<ReturnType<typeof loadSupplierAccounts>>[number];
+
+/** What Hutang Dagang says about these suppliers, where a deposit counts as paid. */
+export const ledgerDebt = (suppliers: SupplierAccount[]) =>
+  cents(suppliers.reduce((sum, s) => sum + balanceOf(s) - s.held, 0));
 
 export type OpenDocument = {
   open: number;
@@ -366,7 +411,7 @@ export async function getCustomerLedger(customerId: string) {
     prisma.sale.findMany({ where: { ...CREDIT_SALE, customerId }, orderBy: { date: "asc" } }),
     prisma.payment.findMany({ where: { ...RECEIPT, customerId }, orderBy: { date: "asc" } }),
     prisma.salesReturn.findMany({
-      where: { customerId, settledToAR: true },
+      where: { customerId, ...RETURN_POSTED, settledToAR: true },
       orderBy: { date: "asc" },
     }),
     prisma.customerRebate.findMany({ where: { customerId, status: RebateStatus.APPLIED } }),
@@ -420,6 +465,7 @@ export async function getSupplierLedger(supplierId: string) {
     prisma.payment.findMany({
       where: { supplierId, type: PaymentType.SUPPLIER_PAYMENT },
       orderBy: { date: "asc" },
+      include: { purchaseOrder: { select: { id: true, number: true } } },
     }),
   ]);
 
@@ -438,9 +484,12 @@ export async function getSupplierLedger(supplierId: string) {
     ...payments.map((p) => ({
       ...none,
       date: p.date,
-      description: `Pembayaran (${p.method.toLowerCase()})`,
+      description: p.purchaseOrder
+        ? `Uang muka ${p.purchaseOrder.number}`
+        : `Pembayaran (${p.method.toLowerCase()})`,
       ref: p.reference || p.instrumentNumber,
       debit: Number(p.amount),
+      href: p.purchaseOrder && `/purchases/orders/${p.purchaseOrder.id}`,
     })),
   ];
   return { supplier, ...runningBalance(rows, "credit") };

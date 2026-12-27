@@ -12,6 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatIDR } from "@/lib/currency";
+import { fill } from "@/lib/i18n/fill";
 import { getDict } from "@/lib/i18n/server";
 import { deleteSalesReturnAction } from "@/server/actions/sales-return.actions";
 import { getSalesReturn } from "@/server/services/sales-return.service";
@@ -26,8 +27,9 @@ export default async function ReturnDetailPage({ params }: { params: Promise<{ i
   const goods = ret.lines.reduce((sum, l) => sum + Number(l.lineTotal), 0);
   const net = Number(ret.totalAmount);
   const ppn = Number(ret.ppnAmount);
+  const pending = ret.revenueJournalEntryId === null;
   const totals: [string, number][] = [
-    ...(goods - net > 0.005
+    ...(!pending && goods - net > 0.005
       ? ([
           [t.goodsValue, goods],
           [t.discountShare, net - goods],
@@ -53,7 +55,7 @@ export default async function ReturnDetailPage({ params }: { params: Promise<{ i
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Badge variant={ret.restock ? "outline" : "secondary"}>
-            {ret.restock ? t.restocked : t.notRestocked}
+            {pending ? t.waiting : ret.restock ? t.restocked : t.notRestocked}
           </Badge>
           <ConfirmDeleteButton
             action={deleteSalesReturnAction.bind(null, id)}
@@ -63,9 +65,16 @@ export default async function ReturnDetailPage({ params }: { params: Promise<{ i
         </div>
       </div>
 
+      {pending && <p className="max-w-2xl text-sm">{t.waitingHelp}</p>}
       {ret.reason && (
         <p className="text-sm text-muted-foreground">
           {t.reason}: {ret.reason}
+        </p>
+      )}
+
+      {ret.receiptNote && (
+        <p className="text-sm text-muted-foreground">
+          {t.warehouseNote}: {ret.receiptNote}
         </p>
       )}
 
@@ -83,6 +92,16 @@ export default async function ReturnDetailPage({ params }: { params: Promise<{ i
             <TableRow key={l.id}>
               <TableCell className="whitespace-normal">
                 {l.product.sku} — {l.product.name}
+                {l.announcedQty && !l.announcedQty.equals(l.quantity) && (
+                  <span className="block text-xs text-warning">
+                    {fill(t.counted, { n: Number(l.announcedQty), m: Number(l.quantity) })}
+                  </span>
+                )}
+                {l.damagedQty.greaterThan(0) && (
+                  <span className="block text-xs text-destructive">
+                    {fill(dict.warehouse.nDamaged, { n: Number(l.damagedQty) })}
+                  </span>
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums">{Number(l.quantity)}</TableCell>
               <TableCell className="hidden text-right tabular-nums sm:table-cell">
@@ -93,7 +112,10 @@ export default async function ReturnDetailPage({ params }: { params: Promise<{ i
           ))}
         </TableBody>
         <TableFooter>
-          {[...totals, [t.returnValue, net + ppn] as [string, number]].map(([label, amount]) => (
+          {[
+            ...totals,
+            (pending ? [t.goodsValue, goods] : [t.returnValue, net + ppn]) as [string, number],
+          ].map(([label, amount]) => (
             <TableRow key={label}>
               <TableCell colSpan={2} className="whitespace-normal">
                 {label}

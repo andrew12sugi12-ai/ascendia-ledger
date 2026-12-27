@@ -20,6 +20,9 @@ import { PAYMENT_METHODS, paymentSchema, type PaymentInput } from "@/lib/validat
 import { recordPaymentAction } from "@/server/actions/payments.actions";
 import type { BankPrefill } from "@/server/services/bank.service";
 
+/** Not for an order: the choice an empty value can't stand for. */
+const BILLS = "bills";
+
 export function PaymentForm({
   customers,
   suppliers,
@@ -28,6 +31,8 @@ export function PaymentForm({
   defaultType,
   defaultCustomerId = "",
   defaultSupplierId = "",
+  orders,
+  defaultOrderId,
   bankLine,
 }: {
   customers: Option[];
@@ -38,6 +43,9 @@ export function PaymentForm({
   defaultType: PaymentInput["type"];
   defaultCustomerId?: string;
   defaultSupplierId?: string;
+  /** Orders to suppliers that wait for goods: a deposit can be paid for these. */
+  orders: { id: string; number: string; supplierId: string }[];
+  defaultOrderId?: string;
   /** The line of the bank statement this payment is recorded from. */
   bankLine?: BankPrefill;
 }) {
@@ -53,6 +61,7 @@ export function PaymentForm({
       method: "TRANSFER",
       customerId: defaultCustomerId,
       supplierId: defaultSupplierId,
+      purchaseOrderId: defaultOrderId,
       accountId: bankLine?.accountId ?? "",
       amount: bankLine?.amount ?? 0,
       reference: "",
@@ -69,8 +78,10 @@ export function PaymentForm({
   const canExchange = !isReceipt && !isGiro;
 
   const partyId = isReceipt ? values.customerId : values.supplierId;
+  const ordersHere = isReceipt ? [] : orders.filter((o) => o.supplierId === values.supplierId);
+  const order = ordersHere.find((o) => o.id === values.purchaseOrderId);
   const open = partyId ? Math.max(0, balances[partyId] ?? 0) : undefined;
-  const extra = open === undefined ? 0 : amount - open;
+  const extra = open === undefined || order ? 0 : amount - open;
   const exchange = canExchange && values.cashAmount && amount ? amount - values.cashAmount : 0;
 
   // Only what is on the screen counts: a discount typed before switching to a giro
@@ -82,6 +93,7 @@ export function PaymentForm({
           ...v,
           customerId: isReceipt ? v.customerId : undefined,
           supplierId: isReceipt ? undefined : v.supplierId,
+          purchaseOrderId: order?.id,
           discount: canDiscount ? v.discount : undefined,
           cashAmount: canExchange ? v.cashAmount : undefined,
           instrumentNumber: isGiro ? v.instrumentNumber : undefined,
@@ -90,7 +102,7 @@ export function PaymentForm({
         }),
       () => {
         toast.success(t.paymentRecorded);
-        go(bankLine?.back ?? "/payments");
+        go(bankLine?.back ?? (order ? `/purchases/orders/${order.id}` : "/payments"));
       }
     );
 
@@ -170,7 +182,30 @@ export function PaymentForm({
             )}
           </Field>
         )}
-        {open !== undefined && (
+        {ordersHere.length > 0 && (
+          <Field
+            control={control}
+            name="purchaseOrderId"
+            label={dict.po.payFor}
+            help={order ? dict.po.depositHelp : undefined}
+          >
+            {(field) => (
+              <OptionSelect
+                ref={field.ref}
+                options={[
+                  { id: BILLS, label: dict.po.payBills },
+                  ...ordersHere.map((o) => ({
+                    id: o.id,
+                    label: fill(dict.po.payDeposit, { number: o.number }),
+                  })),
+                ]}
+                value={order ? order.id : BILLS}
+                onValueChange={(id) => field.onChange(id === BILLS ? undefined : id)}
+              />
+            )}
+          </Field>
+        )}
+        {open !== undefined && !order && (
           <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {fill(isReceipt ? t.owedNow : t.oweNow, { amount: formatIDR(open) })}
             {open > 0 && open !== amount && (

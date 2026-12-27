@@ -214,7 +214,9 @@ export async function listPendingOrders() {
       salesman: { select: { name: true } },
       lines: {
         orderBy: { id: "asc" },
-        include: { product: { select: { sku: true, name: true, unitPrice: true, ...STOCK_SELECT } } },
+        include: {
+          product: { select: { sku: true, name: true, unitPrice: true, ...STOCK_SELECT } },
+        },
       },
     },
   });

@@ -17,7 +17,12 @@ const HOME: Record<Role, string> = {
 // a URL can't get around it. (A claim's receipt is served to its owner only; the
 // route checks that.)
 const ONLY: Partial<Record<Role, string[]>> = {
-  WAREHOUSE: ["/warehouse", "/security", "/api/attachments/expense-requests"],
+  WAREHOUSE: [
+    "/warehouse",
+    "/security",
+    "/api/attachments/expense-requests",
+    "/api/attachments/deliveries",
+  ],
   SALESMAN: ["/salesman", "/communication", "/security", "/api/attachments/expense-requests"],
 };
 // Bookkeepers have full accounting access EXCEPT the monthly reports.
@@ -44,6 +49,7 @@ export default auth((req) => {
   return allowed ? NextResponse.next() : NextResponse.redirect(new URL(HOME[role], origin));
 });
 
+// A phone fetches the app's name and icon without signing in, so those are open.
 export const config = {
-  matcher: ["/((?!api/auth|api/whatsapp|api/doc|privacy|_next/static|_next/image|favicon.ico|icon.svg).*)"],
+  matcher: ["/((?!api/auth|api/whatsapp|api/doc|privacy|_next/static|_next/image|favicon.ico|icon.svg|apple-icon|app-icon|manifest.webmanifest).*)"],
 };

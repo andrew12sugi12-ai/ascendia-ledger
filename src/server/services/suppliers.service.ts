@@ -87,12 +87,12 @@ export async function deleteSupplier(id: string, userId: string) {
     await lockRow(tx, "Supplier", id);
     const supplier = await tx.supplier.findUniqueOrThrow({
       where: { id },
-      include: { _count: { select: { purchases: true, payments: true } } },
+      include: { _count: { select: { purchases: true, payments: true, purchaseOrders: true } } },
     });
-    if (supplier._count.purchases + supplier._count.payments > 0) {
+    if (Object.values(supplier._count).some((n) => n > 0)) {
       throw new UserError(
-        "This supplier has purchases or payments and can't be deleted. Set it to Inactive instead.",
-        "Pemasok ini sudah punya pembelian atau pembayaran, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
+        "This supplier has orders, purchases or payments and can't be deleted. Set it to Inactive instead.",
+        "Pemasok ini sudah punya pesanan, pembelian, atau pembayaran, jadi tidak bisa dihapus. Ubah statusnya menjadi Nonaktif."
       );
     }
     await reverseOpeningBalance(

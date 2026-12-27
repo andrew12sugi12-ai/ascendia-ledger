@@ -5,7 +5,6 @@ import {
   BookOpen,
   NotebookPen,
   Package,
-  PackagePlus,
   ShoppingCart,
   Receipt,
   Undo2,
@@ -133,7 +132,6 @@ export function useNavSections(role: Role | undefined): NavSection[] {
       label: t.inventory,
       links: [
         { href: "/products", label: t.products, icon: Package },
-        { href: "/products/reorder", label: dict.reorder.title, icon: PackagePlus },
         { href: "/warehouse/assembly", label: dict.assembly.title, icon: Hammer },
       ],
     },

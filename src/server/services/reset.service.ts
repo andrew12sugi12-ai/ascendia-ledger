@@ -17,6 +17,8 @@ export async function resetAllData(adminId: string) {
       await tx.sale.deleteMany();
       await tx.purchase.deleteMany();
       await tx.payment.deleteMany();
+      await tx.purchaseOrder.deleteMany();
+      await tx.recurringExpense.deleteMany();
       await tx.customerRebate.deleteMany();
       await tx.expenseRequest.deleteMany();
       await tx.assemblyOrder.deleteMany();
